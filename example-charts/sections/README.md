@@ -17,7 +17,7 @@ This creates values, but sectioned into own section tables if a section comment 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | controller.ingressClass | string | `"nginx"` | You can also specify value comments like this |
-| controller.publishService | object | `{"enabled":false}` | This is a publishService |
+| controller.publishService | object | <pre lang="json">{<br/>  "enabled": false<br/>}</pre> | This is a publishService |
 | controller.replicas | int | `nil` | Number of nginx-ingress pods to load balance between |
 
 ### Other Values

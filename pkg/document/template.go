@@ -216,9 +216,27 @@ func getValuesTableTemplates() string {
 	valuesSectionBuilder.WriteString("{{ .Type }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
 
-	valuesSectionBuilder.WriteString(`{{ define "chart.valueDefaultColumnRenderMd" }}`)
-	valuesSectionBuilder.WriteString("{{ if .Default }}{{ .Default }}{{ else }}{{ .AutoDefault }}{{ end }}")
-	valuesSectionBuilder.WriteString("{{ end }}")
+	valuesSectionBuilder.WriteString(`
+{{ define "chart.valueDefaultColumnRenderMd" }}
+{{- $original := (default .Default .AutoDefault) -}}
+{{- $defaultValue := $original -}}
+{{- $notationType := .NotationType }}
+{{- if (and (hasPrefix "` + "`" + `" $defaultValue) (hasSuffix "` + "`" + `" $defaultValue) ) -}}
+{{- $defaultValue = (toPrettyJson (fromJson (trimAll "` + "`" + `" $defaultValue ) ) ) -}}
+{{- $notationType = "json" }}
+{{- end -}}
+{{- if (contains "\n" $defaultValue) -}}
+<pre{{ if $notationType }} lang="{{ $notationType }}"{{ end }}>
+{{- if (eq $notationType "tpl" ) }}
+{{- .Key }}: |<br/>  {{ $defaultValue | replace "\n" "<br/>  " }}
+{{- else }}
+{{- htmlEscapeJSON $defaultValue | replace "\n" "<br/>" }}
+{{- end -}}
+</pre>
+{{- else -}}
+{{ $original }}
+{{- end -}}
+{{- end }}`)
 
 	valuesSectionBuilder.WriteString(`{{ define "chart.valueDescriptionColumnRenderMd" }}`)
 	valuesSectionBuilder.WriteString("{{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }}")
