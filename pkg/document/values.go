@@ -100,16 +100,17 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 	}
 
 	return valueRow{
-		Key:                key,
-		Type:               t,
-		NotationType:       autoDescription.NotationType,
-		AutoDefault:        autoDescription.Default,
-		Default:            description.Default,
-		AutoDescription:    autoDescription.Description,
-		Description:        description.Description,
-		Section:            section,
-		Column:             column,
-		LineNumber:         lineNumber,
+		Key:             key,
+		Type:            t,
+		NotationType:    autoDescription.NotationType,
+		AutoDefault:     autoDescription.Default,
+		Default:         description.Default,
+		AutoDescription: autoDescription.Description,
+		Description:     description.Description,
+		Example:         description.Example,
+		Section:         section,
+		Column:          column,
+		LineNumber:      lineNumber,
 		IsDefaultGenerated: isDefaultGenerated,
 	}
 }
@@ -213,16 +214,17 @@ func createValueRow(
 	}
 
 	return valueRow{
-		Key:                key,
-		Type:               defaultType,
-		NotationType:       notationType,
-		AutoDefault:        autoDescription.Default,
-		Default:            defaultValue,
-		AutoDescription:    autoDescription.Description,
-		Description:        description.Description,
-		Section:            section,
-		Column:             column,
-		LineNumber:         lineNumber,
+		Key:             key,
+		Type:            defaultType,
+		NotationType:    notationType,
+		AutoDefault:     autoDescription.Default,
+		Default:         defaultValue,
+		AutoDescription: autoDescription.Description,
+		Description:     description.Description,
+		Example:         description.Example,
+		Section:         section,
+		Column:          column,
+		LineNumber:      lineNumber,
 		IsDefaultGenerated: isDefaultGenerated,
 	}, nil
 }
