@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Contribution Check
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  contribution-check:
+    name: License & DCO
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+
+      - name: Verify DCO sign-off and Apache-2.0 inbound agreement
+        env:
+          PR_USER_LOGIN: ${{ github.event.pull_request.user.login }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${PR_USER_LOGIN:-}" == "dependabot[bot]" ]]; then
+            echo "Skipping contribution checks for dependabot[bot]."
+            exit 0
+          fi
+
+          failed=0
+
+          # 1. Verify DCO Signed-off-by trailer on every non-merge commit in the PR
+          if [[ -z "${BASE_SHA:-}" || -z "${HEAD_SHA:-}" ]]; then
+            echo "::error::BASE_SHA and HEAD_SHA must be set to inspect pull request commits."
+            exit 1
+          fi
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          fi
+          if ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+            if [[ -n "${PR_NUMBER:-}" ]]; then
+              git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+            else
+              git fetch --no-tags origin "${HEAD_SHA}"
+            fi
+          fi
+
+          rev_args=("${HEAD_SHA}" "^${BASE_SHA}")
+          if [[ -n "${BASE_REF:-}" ]] && git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}" >/dev/null; then
+            rev_args+=("^refs/remotes/origin/${BASE_REF}")
+          fi
+
+          commits="$(git rev-list --no-merges "${rev_args[@]}")"
+          missing_dco=()
+
+          if [[ -z "${commits}" ]]; then
+            echo "[PASS] No non-merge commits in range ${BASE_SHA}..${HEAD_SHA}."
+          else
+            while IFS= read -r sha; do
+              [[ -z "${sha}" ]] && continue
+              msg="$(git log -1 --format=%B "${sha}" | tr -d '\r')"
+              if ! printf '%s\n' "${msg}" | grep -Eq '^Signed-off-by:[[:space:]]+[^[:space:]<][^<]*[[:space:]]+<[^[:space:]@<>]+@[^[:space:]@<>]+\.[^[:space:]@<>]+>[[:space:]]*$'; then
+                missing_dco+=("${sha}")
+              fi
+            done <<< "${commits}"
+
+            if (( ${#missing_dco[@]} > 0 )); then
+              failed=1
+              echo "::error::Missing valid DCO Signed-off-by trailer in ${#missing_dco[@]} commit(s)."
+              echo ""
+              echo "[FAIL] The following commit(s) are missing a valid DCO Signed-off-by line:"
+              for sha in "${missing_dco[@]}"; do
+                echo "  - $(git log -1 --format='%h %s' "${sha}")"
+              done
+              echo ""
+              echo "How to fix:"
+              echo "  - Single commit:   git commit --amend -s --no-edit && git push --force-with-lease"
+              echo "  - Multiple commits: git rebase --signoff ${BASE_REF:-master} && git push --force-with-lease"
+              echo "  See CONTRIBUTING.md#developer-certificate-of-origin-dco for details."
+              echo ""
+            else
+              echo "[PASS] All non-merge commits contain a valid DCO Signed-off-by trailer."
+            fi
+          fi
+
+          # 2. Verify Apache-2.0 inbound license and copyright checkboxes in PR description
+          normalized_body="$(printf '%s\n' "${PR_BODY:-}" | tr -d '\r' | perl -0777 -pe 's/<!--.*?-->//gs')"
+          has_apache_checked=0
+          has_copyright_checked=0
+
+          if printf '%s\n' "${normalized_body}" | grep -Eiq '^[[:space:]]*[-*][[:space:]]+\[[xX]\][[:space:]]+.*(Apache-2\.0|Apache License(,? Version)? 2\.0)'; then
+            has_apache_checked=1
+          fi
+          if printf '%s\n' "${normalized_body}" | grep -Eiq '^[[:space:]]*[-*][[:space:]]+\[[xX]\][[:space:]]+.*hold the copyright'; then
+            has_copyright_checked=1
+          fi
+
+          if (( has_apache_checked == 1 && has_copyright_checked == 1 )); then
+            echo "[PASS] Pull request description includes checked Apache-2.0 inbound license and copyright authorization."
+          else
+            failed=1
+            echo "::error::Pull request description is missing required License & DCO checkbox confirmation."
+            cat <<'EOF'
+
+          [FAIL] Please edit the pull request description and check the required License & DCO boxes:
+
+          ## License & DCO
+
+          - [x] I agree to license my contributions in this pull request under the **Apache License 2.0** (`Apache-2.0`), which is compatible with the repository's current GPL-3.0 distribution during the license transition
+          - [x] I confirm that I hold the copyright to these contributions or have authorization from the copyright holder / my employer to submit them under these terms
+          - [x] All commits in this pull request include a valid DCO `Signed-off-by` trailer (`git commit -s`)
+
+          See CONTRIBUTING.md#licensing-and-dco for details.
+          EOF
+          fi
+
+          exit "${failed}"
