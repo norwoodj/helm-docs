@@ -1060,6 +1060,24 @@ fullNames:
 	assert.Equal(t, "", valuesRows[1].AutoDescription)
 }
 
+func TestDefaultValuesWithBackticks(t *testing.T) {
+	helmValues := parseYamlValues(`
+alpha: "my_func(` + "`value`" + `)"
+bravo: "a` + "``" + `b"
+`)
+
+	valuesRows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
+
+	assert.Nil(t, err)
+	assert.Len(t, valuesRows, 2)
+
+	assert.Equal(t, "alpha", valuesRows[0].Key)
+	assert.Equal(t, "``\"my_func(`value`)\"``", valuesRows[0].Default)
+
+	assert.Equal(t, "bravo", valuesRows[1].Key)
+	assert.Equal(t, "```\"a``b\"```", valuesRows[1].Default)
+}
+
 func TestKeysWithSpecialCharactersWithDescriptions(t *testing.T) {
 	helmValues := parseYamlValues(`
 websites:
