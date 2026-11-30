@@ -32,7 +32,7 @@ clean:
 
 .PHONY: dist
 dist:
-	goreleaser release --rm-dist --snapshot --skip=sign
+	goreleaser release --clean --snapshot --skip=sign
 
 .PHONY: help
 help:

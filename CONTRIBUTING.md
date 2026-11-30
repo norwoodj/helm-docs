@@ -74,3 +74,16 @@ see if a release will work as expected.
 ```bash
 act -j release
 ```
+
+### Homebrew formula
+
+After GoReleaser publishes a tagged release, the release workflow generates
+`Formula/helm-docs.rb` from `dist/metadata.json` and `dist/checksums.txt` and
+updates it in `norwoodj/homebrew-tap`. The formula lets existing installations
+continue to use `brew upgrade` and includes the Linux ARMv6 archive.
+
+To inspect the formula after a snapshot build, run:
+
+```bash
+python3 scripts/generate-homebrew-formula dist
+```

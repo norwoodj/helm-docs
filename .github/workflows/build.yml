@@ -16,8 +16,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      DOCKER_CLI_EXPERIMENTAL: "enabled"
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -40,14 +38,23 @@ jobs:
         with:
           args: '-exclude G304 ./...'
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@5daf1e915a5f0af01ddbcd89a43b8061ff4f1a89 # v7.2.2
+      - name: Check GoReleaser configuration
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
+          version: v2.20.3
+          args: check
+
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.3
           args: release --snapshot --skip=sign
+
+      - name: Check Homebrew formula
+        run: |
+          mkdir -p dist/homebrew/Formula
+          python3 scripts/generate-homebrew-formula dist > dist/homebrew/Formula/helm-docs.rb
+          ruby -c dist/homebrew/Formula/helm-docs.rb
 
       - name: Verify chart diffs
         run: ./scripts/check-example-charts-diff
-
-      - name: Cleanup
-        if: always()
-        run: rm -f ${HOME}/.docker/config.json

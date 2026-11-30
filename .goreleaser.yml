@@ -33,7 +33,7 @@ archives:
 checksum:
   name_template: checksums.txt
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ .Tag }}-next"
 changelog:
   sort: asc
   filters:
@@ -43,7 +43,14 @@ changelog:
 
 signs:
 - artifacts: checksum
-  args: [ '{{ if index .Env "GPG_FINGERPRINT"  }}-u {{ .Env.GPG_FINGERPRINT }}{{ else }}-s{{ end }}', "--output", "${signature}","--detach-sign", "${artifact}"]
+  args:
+    - --batch
+    - --local-user
+    - '{{ .Env.GPG_FINGERPRINT }}'
+    - --output
+    - ${signature}
+    - --detach-sign
+    - ${artifact}
 
 nfpms:
 - vendor: helm-docs
@@ -63,62 +70,16 @@ nfpms:
     {{- else if eq .Arch "arm" }}{{ .Arch }}{{ .Arm }}
     {{- else }}{{ .Arch }}{{ end }}
 
-brews:
-  - repository:
-      owner: norwoodj
-      name: homebrew
-    directory: Formula
-    homepage: https://github.com/norwoodj/helm-docs
-    description: Automatically generate markdown documentation for helm charts
-    install: |
-      bin.install "helm-docs"
-    test: |
-      system "#{bin}/helm-docs --version"
-dockers:
-  - goos: linux
-    goarch: amd64
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - --platform=linux/amd64
-    image_templates:
-      - jnorwood/{{ .ProjectName }}:{{ .Tag }}-amd64
-  - goos: linux
-    goarch: arm64
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - --platform=linux/arm64
-    image_templates:
-      - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64
-  - goos: linux
-    goarch: arm
-    goarm: 6
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - --platform=linux/arm/v6
-    image_templates:
-      - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64v6
-  - goos: linux
-    goarch: arm
-    goarm: 7
-    dockerfile: Dockerfile
-    use: buildx
-    build_flag_templates:
-      - --platform=linux/arm/v7
-    image_templates:
-      - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64v7
-docker_manifests:
-- name_template: jnorwood/{{ .ProjectName }}:{{ .Tag }}
-  image_templates:
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-amd64
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64v6
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64v7
-- name_template: jnorwood/{{ .ProjectName }}:latest
-  image_templates:
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-amd64
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64v6
-    - jnorwood/{{ .ProjectName }}:{{ .Tag }}-arm64v7
+# The workflows generate the existing Homebrew formula from checksums.txt to
+# preserve formula upgrades and Linux ARMv6 support.
+dockers_v2:
+  - images:
+      - jnorwood/{{ .ProjectName }}
+    tags:
+      - '{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}'
+      - '{{ if not .IsSnapshot }}latest{{ end }}'
+    platforms:
+      - linux/amd64
+      - linux/arm64
+      - linux/arm/v6
+      - linux/arm/v7
