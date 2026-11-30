@@ -5,6 +5,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
 jobs:
   release:
     name: Release
@@ -12,11 +15,12 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      DOCKER_CLI_EXPERIMENTAL: "enabled"
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@06116385d9baf250c9f4dcb4858b16962ea869c3 # v4.1.0
@@ -29,7 +33,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Login to DockerHub
+      - name: Log in to Docker Hub
         if: ${{ !env.ACT }}
         uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
         with:
@@ -45,13 +49,45 @@ jobs:
 
       - name: Release Helm-Docs
         if: ${{ !env.ACT }}
-        uses: goreleaser/goreleaser-action@5daf1e915a5f0af01ddbcd89a43b8061ff4f1a89 # v7.2.2
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           GITHUB_TOKEN: ${{ secrets.NORWOODJ_ORG_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
         with:
+          version: v2.20.3
           args: release
 
-      - name: Cleanup
-        if: always()
-        run: rm -f ${HOME}/.docker/config.json
+      - name: Publish architecture-specific Docker tags
+        if: ${{ !env.ACT }}
+        run: |
+          image=jnorwood/helm-docs
+          index=$(docker buildx imagetools inspect --raw "$image:$GITHUB_REF_NAME")
+          while read -r suffix arch variant; do
+            digest=$(jq -er --arg arch "$arch" --arg variant "$variant" '
+              .manifests[]
+              | select(.platform.os == "linux" and .platform.architecture == $arch)
+              | select($variant == "" or .platform.variant == $variant)
+              | .digest
+            ' <<< "$index")
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$image:$GITHUB_REF_NAME-$suffix" "$image@$digest"
+          done <<'PLATFORMS'
+          amd64 amd64
+          arm64 arm64
+          arm64v6 arm v6
+          arm64v7 arm v7
+          PLATFORMS
+
+      - name: Update the Homebrew formula
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ secrets.NORWOODJ_ORG_TOKEN }}
+        run: |
+          formula=$(python3 scripts/generate-homebrew-formula dist)
+          endpoint=repos/norwoodj/homebrew-tap/contents/Formula/helm-docs.rb
+          sha=$(gh api "$endpoint" --jq .sha)
+          gh api --method PUT "$endpoint" \
+            -f message="Brew formula update for helm-docs version ${GITHUB_REF_NAME}" \
+            -f sha="$sha" \
+            -f content="$(printf '%s\n' "$formula" | base64 -w0)" \
+            --silent
