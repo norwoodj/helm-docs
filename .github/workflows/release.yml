@@ -87,7 +87,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          for image in jnorwood/helm-docs "ghcr.io/${GITHUB_REPOSITORY_OWNER}/helm-docs"; do
+          for image in jnorwood/helm-docs "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/helm-docs"; do
             index=$(docker buildx imagetools inspect --raw "$image:$RELEASE_TAG")
             while read -r suffix arch variant; do
               digest=$(jq -er --arg arch "$arch" --arg variant "$variant" '

@@ -160,7 +160,7 @@ repos:
 ---
 repos:
   - repo: https://github.com/norwoodj/helm-docs
-    rev:  ""
+    rev:  v1.15.1
     hooks:
       - id: helm-docs-container-github
         args:
@@ -168,6 +168,8 @@ repos:
           - --chart-search-root=charts
 
 ```
+
+`rev` selects the version of the hook definition. By default, the hook runs `ghcr.io/norwoodj/helm-docs:latest`.
 
 #### To pin the `helm-docs` container to a specific tag, follow the example below:
 
