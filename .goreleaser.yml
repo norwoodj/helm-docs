@@ -35,11 +35,7 @@ checksum:
 snapshot:
   version_template: "{{ .Tag }}-next"
 changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
+  use: github-native
 
 signs:
 - artifacts: checksum
