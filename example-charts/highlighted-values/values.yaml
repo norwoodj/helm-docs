@@ -1,0 +1,28 @@
+# -- Controller configuration
+# @default -- replicas: 2
+controller:
+  # @ignored
+  replicas: 2
+
+# -- Query with literal backticks
+# @notationType -- sql
+query: SELECT * FROM `order`
+
+# -- Generated default with backticks
+message: use `order` table
+
+# -- Default with literal backticks
+# @default -- `name` or `fullname`
+name: ""
+
+# fullname -- Default with literal backticks in a named comment
+# @default -- `name` or `release`
+fullname: ""
+
+# namespace -- Default, which looks like a generated one
+# @default -- `"default"`
+namespace: ""
+
+# -- Generated default of an empty value with a notation type
+# @notationType -- sql
+filter:

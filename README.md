@@ -486,6 +486,26 @@ You can add your own rendering logic for each column. For example, we have `char
 "type" column, just define your own rendering template and call it from
 `chart.valuesTableHtml` for each of the rows.
 
+Default values can be highlighted with the `highlight` function, which accepts lexer, formatter, style and source:
+
+```
+{{ define "chart.valueDefaultColumnRenderHtml" -}}
+{{- $default := default .AutoDefault .Default -}}
+{{- if .IsDefaultGenerated -}}
+  {{- $default = trimAll "`" $default -}}
+{{- end -}}
+{{ $default | highlight (default "yaml" .NotationType) "html" "github" }}
+{{- end }}
+```
+
+Backticks are removed only from generated defaults, which `helm-docs` renders as Markdown code spans. Values of `@default` annotations
+and values annotated with `@notationType` are kept as is.
+
+The `html` formatter renders an HTML fragment with inline styles, and `html-styleless` renders it with CSS classes and without a
+stylesheet. Formatters, lexers and styles supported by [chroma](https://github.com/alecthomas/chroma) can be used too. Unknown formatters
+and styles are reported as errors, an unknown lexer is detected from the source. An empty style means the default one. See
+[highlighted-values](./example-charts/highlighted-values/README.md) for an example.
+
 3. Using the metadata of each rows of values
 
 Custom styling and rendering can be done as flexible as you want, but you
@@ -505,6 +525,7 @@ Some fields here are directly referenced from `values.yaml`:
 - `Default`: this is the default value of the key, found from `values.yaml`. It is either inferred from the YAML structure or defined using `# @default -- my default value` annotation, in case you need to show other example values.
 - `Description`: this is the description of the key/value, taken from the comments found in the `values.yaml` for the referred key.
 - `LineNumber`: this is the line number associated with where the key is declared. You can use this to construct an anchor to the actual `values.yaml` file.
+- `IsDefaultGenerated`: this is `true` if `Default` was generated from the value as a Markdown code span, and `false` if it was set using `@default` or is a raw value of a key with `@notationType`.
 
 Note that helm-docs only provides these information, but the default behaviour is to always render it in plain Markdown file to be viewed locally.
 
