@@ -7,6 +7,7 @@ import (
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -1068,8 +1069,8 @@ bravo: "a` + "``" + `b"
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
 
-	assert.Nil(t, err)
-	assert.Len(t, valuesRows, 2)
+	require.NoError(t, err)
+	require.Len(t, valuesRows, 2)
 
 	assert.Equal(t, "alpha", valuesRows[0].Key)
 	assert.Equal(t, "``\"my_func(`value`)\"``", valuesRows[0].Default)
