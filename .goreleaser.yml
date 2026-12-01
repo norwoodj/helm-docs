@@ -71,6 +71,7 @@ nfpms:
 dockers_v2:
   - images:
       - jnorwood/{{ .ProjectName }}
+      - ghcr.io/{{ envOrDefault "GITHUB_REPOSITORY_OWNER" "norwoodj" | tolower }}/{{ .ProjectName }}
     tags:
       - '{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}'
       - '{{ if not .IsSnapshot }}latest{{ end }}'

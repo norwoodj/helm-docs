@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -56,6 +57,14 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USER }}
           password: ${{ secrets.DOCKER_HUB_PASSWORD }}
 
+      - name: Login to GHCR
+        if: ${{ !env.ACT }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Import GPG key
         if: ${{ !env.ACT }}
         id: import_gpg
@@ -78,23 +87,24 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          image=jnorwood/helm-docs
-          index=$(docker buildx imagetools inspect --raw "$image:$RELEASE_TAG")
-          while read -r suffix arch variant; do
-            digest=$(jq -er --arg arch "$arch" --arg variant "$variant" '
-              .manifests[]
-              | select(.platform.os == "linux" and .platform.architecture == $arch)
-              | select($variant == "" or .platform.variant == $variant)
-              | .digest
-            ' <<< "$index")
-            docker buildx imagetools create --prefer-index=false \
-              --tag "$image:$RELEASE_TAG-$suffix" "$image@$digest"
-          done <<'PLATFORMS'
+          for image in jnorwood/helm-docs "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/helm-docs"; do
+            index=$(docker buildx imagetools inspect --raw "$image:$RELEASE_TAG")
+            while read -r suffix arch variant; do
+              digest=$(jq -er --arg arch "$arch" --arg variant "$variant" '
+                .manifests[]
+                | select(.platform.os == "linux" and .platform.architecture == $arch)
+                | select($variant == "" or .platform.variant == $variant)
+                | .digest
+              ' <<< "$index")
+              docker buildx imagetools create --prefer-index=false \
+                --tag "$image:$RELEASE_TAG-$suffix" "$image@$digest"
+            done <<'PLATFORMS'
           amd64 amd64
           arm64 arm64
           arm64v6 arm v6
           arm64v7 arm v7
           PLATFORMS
+          done
 
       - name: Update the Homebrew formula
         if: ${{ !env.ACT }}
