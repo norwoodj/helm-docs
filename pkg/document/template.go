@@ -472,6 +472,7 @@ func getDocumentationTemplates(chartDirectory string, chartSearchRoot string, te
 func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, badgeStyle string) (*template.Template, error) {
 	documentationTemplate := template.New(chartDocumentationInfo.ChartDirectory)
 	documentationTemplate.Funcs(util.FuncMap())
+	documentationTemplate.Funcs(template.FuncMap{"include": includeFun(documentationTemplate)})
 	goTemplateList, err := getDocumentationTemplates(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles, badgeStyle)
 
 	if err != nil {

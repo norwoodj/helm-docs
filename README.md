@@ -297,6 +297,17 @@ The default internal template mentioned above uses many of these and looks like 
 The tool also includes the [sprig templating library](https://github.com/Masterminds/sprig), so those functions can be used
 in the templates you supply.
 
+The `include` function renders a named template to a string, so its output can be assigned to a variable or passed to other
+functions:
+
+```
+{{ $version := include "chart.version" . | semver -}}
+Major version: {{ $version.Major }}
+```
+
+`include` can render built-in `helm-docs` templates and named templates loaded via `--template-files`, including compatible
+definitions from your chart's `templates/_helpers.tpl` when you explicitly list that file.
+
 ### values.yaml metadata
 This tool can parse descriptions and defaults of values from `values.yaml` files. The defaults are pulled directly from
 the yaml in the file.
