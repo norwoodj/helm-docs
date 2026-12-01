@@ -89,7 +89,8 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 	}
 
 	// only set description.Default if no fallback (autoDescription.Default) is available
-	if description.Default == "" && autoDescription.Default == "" {
+	isDefaultGenerated := description.Default == "" && autoDescription.Default == ""
+	if isDefaultGenerated {
 		description.Default = "`nil`"
 	}
 
@@ -99,16 +100,17 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 	}
 
 	return valueRow{
-		Key:             key,
-		Type:            t,
-		NotationType:    autoDescription.NotationType,
-		AutoDefault:     autoDescription.Default,
-		Default:         description.Default,
-		AutoDescription: autoDescription.Description,
-		Description:     description.Description,
-		Section:         section,
-		Column:          column,
-		LineNumber:      lineNumber,
+		Key:                key,
+		Type:               t,
+		NotationType:       autoDescription.NotationType,
+		AutoDefault:        autoDescription.Default,
+		Default:            description.Default,
+		AutoDescription:    autoDescription.Description,
+		Description:        description.Description,
+		Section:            section,
+		Column:             column,
+		LineNumber:         lineNumber,
+		IsDefaultGenerated: isDefaultGenerated,
 	}
 }
 
@@ -189,7 +191,8 @@ func createValueRow(
 		defaultType = notationType
 	}
 
-	if defaultValue == "" && autoDefaultValue == "" && notationType == "" {
+	isDefaultGenerated := defaultValue == "" && autoDefaultValue == "" && notationType == ""
+	if isDefaultGenerated {
 		jsonEncodedValue, err := jsonMarshalNoEscape(key, value)
 		if err != nil {
 			return valueRow{}, fmt.Errorf("failed to marshal default value for %s to json: %s", key, err)
@@ -210,16 +213,17 @@ func createValueRow(
 	}
 
 	return valueRow{
-		Key:             key,
-		Type:            defaultType,
-		NotationType:    notationType,
-		AutoDefault:     autoDescription.Default,
-		Default:         defaultValue,
-		AutoDescription: autoDescription.Description,
-		Description:     description.Description,
-		Section:         section,
-		Column:          column,
-		LineNumber:      lineNumber,
+		Key:                key,
+		Type:               defaultType,
+		NotationType:       notationType,
+		AutoDefault:        autoDescription.Default,
+		Default:            defaultValue,
+		AutoDescription:    autoDescription.Description,
+		Description:        description.Description,
+		Section:            section,
+		Column:             column,
+		LineNumber:         lineNumber,
+		IsDefaultGenerated: isDefaultGenerated,
 	}, nil
 }
 

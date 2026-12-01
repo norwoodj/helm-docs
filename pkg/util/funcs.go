@@ -1,12 +1,16 @@
 package util
 
 import (
-	"bytes"
+	"fmt"
 	"strings"
 	"text/template"
 
 	"github.com/Masterminds/sprig/v3"
-	"github.com/alecthomas/chroma/v3/quick"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/formatters"
+	"github.com/alecthomas/chroma/v3/formatters/html"
+	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/alecthomas/chroma/v3/styles"
 	"gopkg.in/yaml.v3"
 )
 
@@ -46,9 +50,44 @@ func fromYAML(str string) map[string]interface{} {
 	return m
 }
 
-func highlight(source, lexer, formatter, style string) (string, error) {
-	buf := new(bytes.Buffer)
-	if err := quick.Highlight(buf, source, lexer, formatter, style); err != nil {
+// fragmentFormatters are HTML formatters, which output can be embedded into other documents,
+// unlike the html formatter of chroma, which renders a complete document with a stylesheet.
+var fragmentFormatters = map[string]chroma.Formatter{
+	"html":           html.New(),
+	"html-styleless": html.New(html.WithClasses(true)),
+}
+
+// highlight highlights source with given lexer, formatter and style.
+// The source is the last argument to support pipelines.
+func highlight(lexer, formatter, style, source string) (string, error) {
+	f, ok := fragmentFormatters[formatter]
+	if !ok {
+		if f, ok = formatters.Lookup(formatter); !ok {
+			return "", fmt.Errorf("unknown highlight formatter %q", formatter)
+		}
+	}
+
+	st := styles.Fallback
+	if style != "" {
+		if st, ok = styles.Lookup(style); !ok {
+			return "", fmt.Errorf("unknown highlight style %q", style)
+		}
+	}
+
+	l := lexers.Get(lexer)
+	if l == nil {
+		l = lexers.Analyse(source)
+	}
+	if l == nil {
+		l = lexers.Fallback
+	}
+	it, err := chroma.Coalesce(l).Tokenise(source)
+	if err != nil {
+		return "", err
+	}
+
+	var buf strings.Builder
+	if err := f.Format(&buf, st, it); err != nil {
 		return "", err
 	}
 	return buf.String(), nil

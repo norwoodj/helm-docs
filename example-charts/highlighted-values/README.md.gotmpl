@@ -1,0 +1,13 @@
+# Highlighted values
+
+This shows how to highlight default values in the HTML values table with the `highlight` function.
+
+{{ define "chart.valueDefaultColumnRenderHtml" -}}
+{{- $default := default .AutoDefault .Default -}}
+{{- if .IsDefaultGenerated -}}
+  {{- $default = trimAll "`" $default -}}
+{{- end -}}
+{{ $default | highlight (default "yaml" .NotationType) "html" "github" }}
+{{- end }}
+
+{{ template "chart.valuesSectionHtml" . }}

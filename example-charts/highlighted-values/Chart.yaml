@@ -1,0 +1,7 @@
+apiVersion: v2
+name: highlighted-values
+version: "1.0.0"
+type: application
+description: A chart for showing how to highlight default values
+home: "https://github.com/norwoodj/helm-docs/tree/master/example-charts/highlighted-values"
+sources: ["https://github.com/norwoodj/helm-docs/tree/master/example-charts/highlighted-values"]
