@@ -1,12 +1,15 @@
 package document
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
+	"github.com/norwoodj/helm-docs/pkg/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,4 +89,27 @@ func TestInclude_RecursionLimit(t *testing.T) {
 
 	require.ErrorContains(t, err, "rendering template has a nested reference name: loop")
 	assert.Less(t, len(err.Error()), 1000)
+}
+
+func TestValuesTable_WithExampleColumn(t *testing.T) {
+	tmpl := template.New("test").Funcs(util.FuncMap())
+	_, err := tmpl.Parse(getValuesTableTemplates())
+	require.NoError(t, err)
+
+	data := chartTemplateData{
+		HasExampleColumn: true,
+		Values: []valueRow{
+			{Key: "bar", Type: "int", Default: "1", Description: "bar", Example: "e.g. 1"},
+		},
+		Sections: sections{},
+	}
+
+	var buf bytes.Buffer
+	err = tmpl.ExecuteTemplate(&buf, "chart.valuesTable", data)
+	require.NoError(t, err)
+	out := buf.String()
+
+	assert.Contains(t, out, "| Example |")
+	assert.Contains(t, out, "e.g. 1")
+	assert.Contains(t, out, "| Key | Type | Default | Description | Example |")
 }

@@ -2,6 +2,7 @@ package util
 
 import (
 	"fmt"
+	htmlstd "html"
 	"strings"
 	"text/template"
 
@@ -23,7 +24,13 @@ func FuncMap() template.FuncMap {
 	f["fromYaml"] = fromYAML
 	f["highlight"] = highlight
 	f["toHTML"] = toHTML
+	f["htmlEscape"] = htmlEscape
 	return f
+}
+
+// htmlEscape escapes a string for safe inclusion in HTML (e.g. so < and > in XML display as text).
+func htmlEscape(s string) string {
+	return htmlstd.EscapeString(s)
 }
 
 // toYAML takes an interface, marshals it to yaml, and returns a string. It will
