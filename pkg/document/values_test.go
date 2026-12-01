@@ -7,6 +7,7 @@ import (
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -1058,6 +1059,24 @@ fullNames:
 	assert.Equal(t, "", valuesRows[1].AutoDefault)
 	assert.Equal(t, "", valuesRows[1].Description)
 	assert.Equal(t, "", valuesRows[1].AutoDescription)
+}
+
+func TestDefaultValuesWithBackticks(t *testing.T) {
+	helmValues := parseYamlValues(`
+alpha: "my_func(` + "`value`" + `)"
+bravo: "a` + "``" + `b"
+`)
+
+	valuesRows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
+
+	require.NoError(t, err)
+	require.Len(t, valuesRows, 2)
+
+	assert.Equal(t, "alpha", valuesRows[0].Key)
+	assert.Equal(t, "``\"my_func(`value`)\"``", valuesRows[0].Default)
+
+	assert.Equal(t, "bravo", valuesRows[1].Key)
+	assert.Equal(t, "```\"a``b\"```", valuesRows[1].Default)
 }
 
 func TestKeysWithSpecialCharactersWithDescriptions(t *testing.T) {

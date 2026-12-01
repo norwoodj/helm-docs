@@ -125,6 +125,24 @@ func jsonMarshalNoEscape(key string, value interface{}) (string, error) {
 	return strings.TrimRight(outputBuffer.String(), "\n"), nil
 }
 
+// wrapInCodeSpan wraps value in a markdown code span. The delimiter is one backtick longer than the longest run of
+// backticks in value, so backticks inside the value don't terminate the code span early. JSON-encoded values never
+// start or end with a backtick, so no padding is needed.
+func wrapInCodeSpan(value string) string {
+	longestRun, currentRun := 0, 0
+	for _, r := range value {
+		if r == '`' {
+			currentRun++
+			longestRun = max(longestRun, currentRun)
+		} else {
+			currentRun = 0
+		}
+	}
+
+	delimiter := strings.Repeat("`", longestRun+1)
+	return delimiter + value + delimiter
+}
+
 func getDescriptionFromNode(node *yaml.Node) helm.ChartValueDescription {
 	if node == nil {
 		return helm.ChartValueDescription{}
@@ -177,7 +195,7 @@ func createValueRow(
 			return valueRow{}, fmt.Errorf("failed to marshal default value for %s to json: %s", key, err)
 		}
 
-		defaultValue = fmt.Sprintf("`%s`", jsonEncodedValue)
+		defaultValue = wrapInCodeSpan(jsonEncodedValue)
 	}
 
 	if defaultValue == "" && autoDefaultValue == "" && notationType != "" {
