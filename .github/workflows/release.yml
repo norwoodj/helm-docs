@@ -4,9 +4,15 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to publish (e.g. v1.15.0)"
+        required: true
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   release:
@@ -16,9 +22,19 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${RELEASE_TAG}'. Expected a tag like v1.15.0."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -51,7 +67,7 @@ jobs:
         if: ${{ !env.ACT }}
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
-          GITHUB_TOKEN: ${{ secrets.NORWOODJ_ORG_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
         with:
           version: v2.20.3
@@ -59,9 +75,11 @@ jobs:
 
       - name: Publish architecture-specific Docker tags
         if: ${{ !env.ACT }}
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           image=jnorwood/helm-docs
-          index=$(docker buildx imagetools inspect --raw "$image:$GITHUB_REF_NAME")
+          index=$(docker buildx imagetools inspect --raw "$image:$RELEASE_TAG")
           while read -r suffix arch variant; do
             digest=$(jq -er --arg arch "$arch" --arg variant "$variant" '
               .manifests[]
@@ -70,7 +88,7 @@ jobs:
               | .digest
             ' <<< "$index")
             docker buildx imagetools create --prefer-index=false \
-              --tag "$image:$GITHUB_REF_NAME-$suffix" "$image@$digest"
+              --tag "$image:$RELEASE_TAG-$suffix" "$image@$digest"
           done <<'PLATFORMS'
           amd64 amd64
           arm64 arm64
@@ -82,12 +100,17 @@ jobs:
         if: ${{ !env.ACT }}
         env:
           GH_TOKEN: ${{ secrets.NORWOODJ_ORG_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          if [[ -z "${GH_TOKEN:-}" ]] || [[ "$(gh api repos/norwoodj/homebrew-tap --jq '.permissions.push' 2>/dev/null || true)" != "true" ]]; then
+            echo "::warning::NORWOODJ_ORG_TOKEN is missing, expired, or lacks push access to norwoodj/homebrew-tap; skipping Homebrew formula update for ${RELEASE_TAG}."
+            exit 0
+          fi
           formula=$(python3 scripts/generate-homebrew-formula dist)
           endpoint=repos/norwoodj/homebrew-tap/contents/Formula/helm-docs.rb
           sha=$(gh api "$endpoint" --jq .sha)
           gh api --method PUT "$endpoint" \
-            -f message="Brew formula update for helm-docs version ${GITHUB_REF_NAME}" \
+            -f message="Brew formula update for helm-docs version ${RELEASE_TAG}" \
             -f sha="$sha" \
             -f content="$(printf '%s\n' "$formula" | base64 -w0)" \
             --silent
