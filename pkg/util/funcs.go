@@ -17,8 +17,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var htmlFull = formatters.Register("html-styleless", highlighthtml.New(highlighthtml.Standalone(false), highlighthtml.WithClasses(true)))
-
 func FuncMap() template.FuncMap {
 	f := sprig.TxtFuncMap()
 	f["toYaml"] = toYAML
@@ -106,8 +104,8 @@ func toHTML(str string) string {
 	p := parser.NewWithExtensions(extensions)
 	doc := p.Parse([]byte(str))
 
-	// create HTML renderer with extensions
-	htmlFlags := html.CommonFlags | html.HrefTargetBlank
+	// create HTML renderer, dashes are kept as is to not break command-line flags
+	htmlFlags := html.CommonFlags&^html.SmartypantsDashes | html.HrefTargetBlank
 	opts := html.RendererOptions{Flags: htmlFlags}
 	renderer := html.NewRenderer(opts)
 
