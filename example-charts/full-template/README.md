@@ -163,4 +163,3 @@ Kubernetes: `<=1.18`
 | controller.service.type | string | `"LoadBalancer"` |  |
 
 ## `chart.extras`
-
