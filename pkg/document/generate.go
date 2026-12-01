@@ -78,9 +78,17 @@ func applyMarkDownFormat(output bytes.Buffer) bytes.Buffer {
 
 	re = regexp.MustCompile(`\n{3,}`)
 	outputString = re.ReplaceAllString(outputString, "\n\n")
-	outputString = strings.TrimRight(outputString, "\n") + "\n"
-
+	content := strings.TrimRight(outputString, "\r\n")
 	output.Reset()
-	output.WriteString(outputString)
+	if content == "" {
+		return output
+	}
+
+	output.WriteString(content)
+	if strings.HasPrefix(outputString[len(content):], "\r\n") {
+		output.WriteByte('\r')
+	}
+	output.WriteByte('\n')
+
 	return output
 }
