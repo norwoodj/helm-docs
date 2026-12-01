@@ -1,7 +1,6 @@
 package util
 
 import (
-	"fmt"
 	"strings"
 	"text/template"
 
@@ -9,13 +8,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const recursionMaxNums = 1000
-
-func FuncMap(t *template.Template, includedNames map[string]int) template.FuncMap {
+func FuncMap() template.FuncMap {
 	f := sprig.TxtFuncMap()
 	f["toYaml"] = toYAML
 	f["fromYaml"] = fromYAML
-	f["include"] = includeFun(t, includedNames)
 	return f
 }
 
@@ -45,22 +41,4 @@ func fromYAML(str string) map[string]interface{} {
 		m["Error"] = err.Error()
 	}
 	return m
-}
-
-// includeFun returns result of template as string an allows assign output to a variable
-func includeFun(t *template.Template, includedNames map[string]int) func(string, interface{}) (string, error) {
-	return func(name string, data interface{}) (string, error) {
-		var buf strings.Builder
-		if v, ok := includedNames[name]; ok {
-			if v > recursionMaxNums {
-				return "", fmt.Errorf("unable to execute template: rendering template has a nested reference name: %s", name)
-			}
-			includedNames[name]++
-		} else {
-			includedNames[name] = 1
-		}
-		err := t.ExecuteTemplate(&buf, name, data)
-		includedNames[name]--
-		return buf.String(), err
-	}
 }
