@@ -1,0 +1,23 @@
+changelog:
+  categories:
+    - title: New Features
+      labels:
+        - enhancement
+      exclude:
+        labels:
+          - dependencies
+    - title: Bug Fixes
+      labels:
+        - bug
+      exclude:
+        labels:
+          - dependencies
+    - title: Other Changes
+      labels:
+        - "*"
+      exclude:
+        labels:
+          - dependencies
+    - title: Dependencies
+      labels:
+        - dependencies
