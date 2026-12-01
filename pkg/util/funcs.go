@@ -8,9 +8,12 @@ import (
 	"github.com/Masterminds/sprig/v3"
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/formatters"
-	"github.com/alecthomas/chroma/v3/formatters/html"
+	highlighthtml "github.com/alecthomas/chroma/v3/formatters/html"
 	"github.com/alecthomas/chroma/v3/lexers"
 	"github.com/alecthomas/chroma/v3/styles"
+	"github.com/gomarkdown/markdown"
+	"github.com/gomarkdown/markdown/html"
+	"github.com/gomarkdown/markdown/parser"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,6 +22,7 @@ func FuncMap() template.FuncMap {
 	f["toYaml"] = toYAML
 	f["fromYaml"] = fromYAML
 	f["highlight"] = highlight
+	f["toHTML"] = toHTML
 	return f
 }
 
@@ -53,8 +57,8 @@ func fromYAML(str string) map[string]interface{} {
 // fragmentFormatters are HTML formatters, which output can be embedded into other documents,
 // unlike the html formatter of chroma, which renders a complete document with a stylesheet.
 var fragmentFormatters = map[string]chroma.Formatter{
-	"html":           html.New(),
-	"html-styleless": html.New(html.WithClasses(true)),
+	"html":           highlighthtml.New(),
+	"html-styleless": highlighthtml.New(highlighthtml.WithClasses(true)),
 }
 
 // highlight highlights source with given lexer, formatter and style.
@@ -91,4 +95,19 @@ func highlight(lexer, formatter, style, source string) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+// toHTML converts a markdown content into HTML.
+func toHTML(str string) string {
+	// create markdown parser with extensions
+	extensions := parser.CommonExtensions | parser.AutoHeadingIDs | parser.NoEmptyLineBeforeBlock
+	p := parser.NewWithExtensions(extensions)
+	doc := p.Parse([]byte(str))
+
+	// create HTML renderer, dashes are kept as is to not break command-line flags
+	htmlFlags := html.CommonFlags&^html.SmartypantsDashes | html.HrefTargetBlank
+	opts := html.RendererOptions{Flags: htmlFlags}
+	renderer := html.NewRenderer(opts)
+
+	return string(markdown.Render(doc, renderer))
 }

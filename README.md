@@ -308,6 +308,16 @@ Major version: {{ $version.Major }}
 `include` can render built-in `helm-docs` templates and named templates loaded via `--template-files`, including compatible
 definitions from your chart's `templates/_helpers.tpl` when you explicitly list that file.
 
+Markdown isn't rendered inside HTML table cells. Use the `toHTML` function to convert it to HTML, for example in value descriptions:
+
+```
+{{ define "chart.valueDescriptionColumnRenderHtml" -}}
+{{ default .AutoDescription .Description | toHTML }}
+{{- end }}
+
+{{ template "chart.valuesSectionHtml" . }}
+```
+
 ### values.yaml metadata
 This tool can parse descriptions and defaults of values from `values.yaml` files. The defaults are pulled directly from
 the yaml in the file.
