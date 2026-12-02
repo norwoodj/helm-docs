@@ -146,6 +146,7 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 	templateFiles := viper.GetStringSlice("template-files")
 	badgeStyle := viper.GetString("badge-style")
 	skipVersionFooter := viper.GetBool("skip-version-footer")
+	skipFooterVersion := viper.GetBool("skip-footer-version")
 
 	log.Debugf("Rendering from optional template files [%s]", strings.Join(templateFiles, ", "))
 
@@ -163,7 +164,7 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 				return
 			}
 		}
-		document.PrintDocumentation(info, chartSearchRoot, templateFiles, dryRun, version, badgeStyle, dependencyValues, skipVersionFooter)
+		document.PrintDocumentation(info, chartSearchRoot, templateFiles, dryRun, version, badgeStyle, dependencyValues, skipVersionFooter, skipFooterVersion)
 	})
 }
 

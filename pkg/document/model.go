@@ -35,6 +35,7 @@ type chartTemplateData struct {
 	Sections          sections
 	Files             files
 	SkipVersionFooter bool
+	SkipFooterVersion bool
 }
 
 type sections struct {
@@ -170,7 +171,7 @@ func getSectionedValueRows(valueRows []valueRow) sections {
 	return valueRowsSectionSorted
 }
 
-func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion string, dependencyValues []DependencyValues, skipVersionFooter bool) (chartTemplateData, error) {
+func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion string, dependencyValues []DependencyValues, skipVersionFooter bool, skipFooterVersion bool) (chartTemplateData, error) {
 	valuesTableRows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
 	if err != nil {
 		return chartTemplateData{}, err
@@ -228,6 +229,7 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 		Sections:               valueRowsSectionSorted,
 		Files:                  files,
 		SkipVersionFooter:      skipVersionFooter,
+		SkipFooterVersion:      skipFooterVersion,
 	}, nil
 }
 
