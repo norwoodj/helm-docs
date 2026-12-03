@@ -23,7 +23,7 @@ func TestHighlightExample(t *testing.T) {
 	require.NoError(t, err)
 	tpl, err := newChartDocumentationTemplate(info, root, []string{"README.md.gotmpl"}, "flat-square")
 	require.NoError(t, err)
-	data, err := getChartTemplateData(info, "", nil, true)
+	data, err := getChartTemplateData(info, "", nil, true, false)
 	require.NoError(t, err)
 
 	var out strings.Builder
