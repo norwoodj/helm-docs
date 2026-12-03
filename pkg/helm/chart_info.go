@@ -15,13 +15,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var valuesDescriptionRegex = regexp.MustCompile("^\\s*#\\s*(.*)\\s+--\\s*(.*)$")
-var rawDescriptionRegex = regexp.MustCompile("^\\s*#\\s+@raw")
-var commentContinuationRegex = regexp.MustCompile("^\\s*#(\\s?)(.*)$")
-var defaultValueRegex = regexp.MustCompile("^\\s*# @default -- (.*)$")
-var valueTypeRegex = regexp.MustCompile("^\\((.*?)\\)\\s*(.*)$")
-var valueNotationTypeRegex = regexp.MustCompile("^\\s*#\\s+@notationType\\s+--\\s+(.*)$")
-var sectionRegex = regexp.MustCompile("^\\s*# @section -- (.*)$")
+var (
+	valuesDescriptionRegex   = regexp.MustCompile("^\\s*#\\s*(.*)\\s+--\\s*(.*)$")
+	rawDescriptionRegex      = regexp.MustCompile("^\\s*#\\s+@raw")
+	commentContinuationRegex = regexp.MustCompile("^\\s*#(\\s?)(.*)$")
+	defaultValueRegex        = regexp.MustCompile("^\\s*# @default -- (.*)$")
+	valueTypeRegex           = regexp.MustCompile("^\\((.*?)\\)\\s*(.*)$")
+	valueNotationTypeRegex   = regexp.MustCompile("^\\s*#\\s+@notationType\\s+--\\s+(.*)$")
+	sectionRegex             = regexp.MustCompile("^\\s*# @section -- (.*)$")
+	extraRegex               = regexp.MustCompile("^\\s*# @extra -- (.*)$")
+	extraContinuationRegex   = regexp.MustCompile("^\\s*# ?(.*)$")
+)
 
 type ChartMetaMaintainer struct {
 	Email string
@@ -70,6 +74,7 @@ type ChartDocumentationInfo struct {
 	ChartDirectory          string
 	ChartValues             *yaml.Node
 	ChartValuesDescriptions map[string]ChartValueDescription
+	Extras                  map[string]string
 }
 
 type ChartValuesDocumentationParsingConfig struct {
@@ -236,25 +241,63 @@ func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDesc
 	return valuesWithoutDocs
 }
 
-func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lintingConfig ChartValuesDocumentationParsingConfig) (map[string]ChartValueDescription, error) {
+func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lintingConfig ChartValuesDocumentationParsingConfig) (map[string]ChartValueDescription, map[string]string, error) {
 	valuesPath := filepath.Join(chartDirectory, viper.GetString("values-file"))
 	valuesFile, err := os.Open(valuesPath)
 
 	if isErrorInReadingNecessaryFile(valuesPath, err) {
-		return map[string]ChartValueDescription{}, err
+		return map[string]ChartValueDescription{}, map[string]string{}, err
 	}
 
 	defer valuesFile.Close()
 
+	// Extra sections are collected in their own buffer, so an @extra block that
+	// follows a value description (and its @default, @section, ...) doesn't
+	// clobber the comment lines of that value.
+	extras := make(map[string]string)
+	currentExtra := ""
+	currentExtraLine := 0
+	extraLines := make([]string, 0)
 	keyToDescriptions := make(map[string]ChartValueDescription)
 	scanner := bufio.NewScanner(valuesFile)
 	foundValuesComment := false
 	commentLines := make([]string, 0)
 	currentLineIdx := -1
+	var blockScalar blockScalarTracker
 
 	for scanner.Scan() {
 		currentLineIdx++
 		currentLine := scanner.Text()
+
+		// Lines inside | or > are part of the value. An indented "# @extra" there
+		// is script text, not a documentation comment.
+		if blockScalar.feed(currentLine) {
+			continue
+		}
+
+		if match := extraRegex.FindStringSubmatch(currentLine); len(match) == 2 && match[1] != "" {
+			if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
+				return nil, nil, err
+			}
+			currentExtra = match[1]
+			currentExtraLine = currentLineIdx + 1
+			extraLines = make([]string, 0)
+			continue
+		}
+
+		if currentExtra != "" {
+			if match := extraContinuationRegex.FindStringSubmatch(currentLine); len(match) > 1 {
+				extraLines = append(extraLines, match[1])
+				continue
+			}
+			// A non-comment line ends the extra section; the line itself is
+			// processed below (e.g. the value the preceding description belongs to).
+			if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
+				return nil, nil, err
+			}
+			extraLines = make([]string, 0)
+			currentExtra = ""
+		}
 
 		// If we've not yet found a values comment with a key name, try and find one on each line
 		if !foundValuesComment {
@@ -293,13 +336,29 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		commentLines = make([]string, 0)
 		foundValuesComment = false
 	}
+
+	if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
+		return nil, nil, err
+	}
+
 	if lintingConfig.StrictMode {
 		err := checkDocumentation(values, keyToDescriptions, lintingConfig)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return keyToDescriptions, nil
+	return keyToDescriptions, extras, nil
+}
+
+func addExtra(extras map[string]string, title string, lines []string, valuesPath string, line int) error {
+	if title == "" {
+		return nil
+	}
+	if _, exists := extras[title]; exists {
+		return fmt.Errorf("%s:%d: duplicate @extra title %q", valuesPath, line, title)
+	}
+	extras[title] = strings.Join(lines, "\n")
+	return nil
 }
 
 func ParseChartInformation(chartDirectory string, documentationParsingConfig ChartValuesDocumentationParsingConfig) (ChartDocumentationInfo, error) {
@@ -323,7 +382,7 @@ func ParseChartInformation(chartDirectory string, documentationParsingConfig Cha
 	}
 
 	chartDocInfo.ChartValues = &chartValues
-	chartDocInfo.ChartValuesDescriptions, err = parseChartValuesFileComments(chartDirectory, &chartValues, documentationParsingConfig)
+	chartDocInfo.ChartValuesDescriptions, chartDocInfo.Extras, err = parseChartValuesFileComments(chartDirectory, &chartValues, documentationParsingConfig)
 	if err != nil {
 		return chartDocInfo, err
 	}

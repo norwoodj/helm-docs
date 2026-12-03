@@ -1,12 +1,14 @@
 package helm_test
 
 import (
-	"github.com/norwoodj/helm-docs/pkg/helm"
-	"github.com/spf13/viper"
-	"github.com/stretchr/testify/suite"
+	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
+
+	"github.com/norwoodj/helm-docs/pkg/helm"
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/suite"
 )
 
 type ChartParsingTestSuite struct {
@@ -93,4 +95,107 @@ func (suite *ChartParsingTestSuite) TestFullyDocumentedChartStrictModeOn() {
 		StrictMode: true,
 	})
 	suite.NoError(err)
+}
+
+func (suite *ChartParsingTestSuite) TestExtraSectionsWithDescriptionAndDefault() {
+	chartPath := filepath.Join("test-fixtures", "extra-sections")
+	info, err := helm.ParseChartInformation(chartPath, helm.ChartValuesDocumentationParsingConfig{})
+	suite.Require().NoError(err)
+
+	pvc, ok := info.ChartValuesDescriptions["controller.persistentVolumeClaims"]
+	suite.Require().True(ok)
+	suite.Equal("List of persistent volume claims to create. For very long comments, break them into multiple lines.", pvc.Description)
+	suite.Equal("the chart will construct this list internally unless specified", pvc.Default)
+
+	replicas, ok := info.ChartValuesDescriptions["controller.replicas"]
+	suite.Require().True(ok)
+	suite.Equal("Number of replicas.", replicas.Description)
+
+	suite.Equal(map[string]string{
+		"Volume Claim Template": "The volume claim template is used to create a `PersistentVolumeClaim`.\n\n```\n( N_enclaves * 200 ) + ( N_keys * 200 ) = total number of bytes\n```",
+		"First Extra":           "First line.",
+		"Second Extra":          "Second line.",
+	}, info.Extras)
+}
+
+func (suite *ChartParsingTestSuite) TestExtraInsideBlockScalarIsNotASection() {
+	dir := suite.writeChart("apiVersion: v2\nname: block\nversion: 0.1.0\n", `
+# config.script -- Startup script
+script: |
+  # @extra -- Example
+  echo hello
+config:
+  hook: >
+    # @extra -- Folded
+    echo folded
+# config.enabled -- Turn it on
+enabled: true
+# @extra -- After
+# Kept.
+`)
+	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+	suite.Require().NoError(err)
+
+	script, ok := info.ChartValuesDescriptions["config.script"]
+	suite.Require().True(ok)
+	suite.Equal("Startup script", script.Description)
+	enabled, ok := info.ChartValuesDescriptions["config.enabled"]
+	suite.Require().True(ok)
+	suite.Equal("Turn it on", enabled.Description)
+	suite.Equal(map[string]string{"After": "Kept."}, info.Extras)
+}
+
+func (suite *ChartParsingTestSuite) TestExtraAfterEmptyBlockScalarStillParses() {
+	dir := suite.writeChart("apiVersion: v2\nname: empty-block\nversion: 0.1.0\n", `
+global:
+  existingSecret: |
+  # global.sharedSecretName -- Name of the shared secret
+  sharedSecretName: django-shared-secret
+# @extra -- Real
+# Outside the empty block.
+`)
+	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+	suite.Require().NoError(err)
+
+	shared, ok := info.ChartValuesDescriptions["global.sharedSecretName"]
+	suite.Require().True(ok)
+	suite.Equal("Name of the shared secret", shared.Description)
+	suite.Equal(map[string]string{"Real": "Outside the empty block."}, info.Extras)
+}
+
+func (suite *ChartParsingTestSuite) TestExplicitBlockScalarIndentLeavesRealComment() {
+	dir := suite.writeChart("apiVersion: v2\nname: explicit\nversion: 0.1.0\n", `
+script: |2
+  # @extra -- Inside
+  echo
+ # @extra -- Real
+ # body
+next: 1
+`)
+	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+	suite.Require().NoError(err)
+	suite.Equal(map[string]string{"Real": "body"}, info.Extras)
+}
+
+func (suite *ChartParsingTestSuite) TestDuplicateExtraTitleErrors() {
+	dir := suite.writeChart("apiVersion: v2\nname: duplicate\nversion: 0.1.0\n", `
+# @extra -- Shared
+# first body
+enabled: true
+# @extra -- Shared
+# second body
+other: true
+`)
+	_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+	suite.Require().Error(err)
+	suite.Contains(err.Error(), `duplicate @extra title "Shared"`)
+	suite.Contains(err.Error(), "values.yaml:5:")
+}
+
+func (suite *ChartParsingTestSuite) writeChart(chartYAML, valuesYAML string) string {
+	suite.T().Helper()
+	dir := suite.T().TempDir()
+	suite.Require().NoError(os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte(chartYAML), 0o644))
+	suite.Require().NoError(os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(valuesYAML), 0o644))
+	return dir
 }
