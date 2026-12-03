@@ -256,22 +256,31 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 	// clobber the comment lines of that value.
 	extras := make(map[string]string)
 	currentExtra := ""
+	currentExtraLine := 0
 	extraLines := make([]string, 0)
 	keyToDescriptions := make(map[string]ChartValueDescription)
 	scanner := bufio.NewScanner(valuesFile)
 	foundValuesComment := false
 	commentLines := make([]string, 0)
 	currentLineIdx := -1
+	var blockScalar blockScalarTracker
 
 	for scanner.Scan() {
 		currentLineIdx++
 		currentLine := scanner.Text()
 
+		// Lines inside | or > are part of the value. An indented "# @extra" there
+		// is script text, not a documentation comment.
+		if blockScalar.feed(currentLine) {
+			continue
+		}
+
 		if match := extraRegex.FindStringSubmatch(currentLine); len(match) == 2 && match[1] != "" {
-			if currentExtra != "" {
-				extras[currentExtra] = strings.Join(extraLines, "\n")
+			if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
+				return nil, nil, err
 			}
 			currentExtra = match[1]
+			currentExtraLine = currentLineIdx + 1
 			extraLines = make([]string, 0)
 			continue
 		}
@@ -283,7 +292,9 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 			}
 			// A non-comment line ends the extra section; the line itself is
 			// processed below (e.g. the value the preceding description belongs to).
-			extras[currentExtra] = strings.Join(extraLines, "\n")
+			if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
+				return nil, nil, err
+			}
 			extraLines = make([]string, 0)
 			currentExtra = ""
 		}
@@ -326,8 +337,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		foundValuesComment = false
 	}
 
-	if currentExtra != "" {
-		extras[currentExtra] = strings.Join(extraLines, "\n")
+	if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
+		return nil, nil, err
 	}
 
 	if lintingConfig.StrictMode {
@@ -337,6 +348,17 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		}
 	}
 	return keyToDescriptions, extras, nil
+}
+
+func addExtra(extras map[string]string, title string, lines []string, valuesPath string, line int) error {
+	if title == "" {
+		return nil
+	}
+	if _, exists := extras[title]; exists {
+		return fmt.Errorf("%s:%d: duplicate @extra title %q", valuesPath, line, title)
+	}
+	extras[title] = strings.Join(lines, "\n")
+	return nil
 }
 
 func ParseChartInformation(chartDirectory string, documentationParsingConfig ChartValuesDocumentationParsingConfig) (ChartDocumentationInfo, error) {

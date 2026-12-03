@@ -73,8 +73,13 @@ func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, char
 
 func applyMarkDownFormat(output bytes.Buffer) bytes.Buffer {
 	outputString := output.String()
-	re := regexp.MustCompile(` \n`)
-	outputString = re.ReplaceAllString(outputString, "\n")
+	// A single trailing space after text is template noise. Two or more trailing
+	// spaces after text are a Markdown hard line break and stay intact.
+	re := regexp.MustCompile(`([^ \r\n]) \n`)
+	outputString = re.ReplaceAllString(outputString, "$1\n")
+	// A line of only spaces loses one. nindent emits that padding on an empty value.
+	re = regexp.MustCompile(`(?m)^ ( *)\n`)
+	outputString = re.ReplaceAllString(outputString, "$1\n")
 
 	re = regexp.MustCompile(`\n{3,}`)
 	outputString = re.ReplaceAllString(outputString, "\n\n")
