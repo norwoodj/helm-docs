@@ -248,6 +248,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 
 	keyToDescriptions := make(map[string]ChartValueDescription)
 	scanner := bufio.NewScanner(valuesFile)
+	// values files can hold long single lines (embedded certificates, base64 blobs); the default 64KiB token limit would silently stop parsing
+	scanner.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
 	foundValuesComment := false
 	commentLines := make([]string, 0)
 	currentLineIdx := -1
@@ -293,6 +295,10 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		commentLines = make([]string, 0)
 		foundValuesComment = false
 	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+
 	if lintingConfig.StrictMode {
 		err := checkDocumentation(values, keyToDescriptions, lintingConfig)
 		if err != nil {
