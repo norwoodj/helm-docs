@@ -25,3 +25,17 @@ func TestParseCommentEmpty(t *testing.T) {
 	assert.Equal(t, "", key)
 	assert.Equal(t, helm.ChartValueDescription{}, c)
 }
+
+func TestParseCommentEmptyDefault(t *testing.T) {
+	for _, line := range []string{"# @default --", "# @default -- "} {
+		_, c := helm.ParseComment([]string{"# -- Some object.", line})
+		assert.Equal(t, "Some object.", c.Description, "line %q", line)
+		assert.Equal(t, "", c.Default, "line %q", line)
+		assert.True(t, c.HasDefault, "line %q", line)
+	}
+}
+
+func TestParseCommentNoDefault(t *testing.T) {
+	_, c := helm.ParseComment([]string{"# -- Some object."})
+	assert.False(t, c.HasDefault)
+}

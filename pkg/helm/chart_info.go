@@ -19,7 +19,7 @@ var (
 	valuesDescriptionRegex   = regexp.MustCompile("^\\s*#\\s*(.*)\\s+--\\s*(.*)$")
 	rawDescriptionRegex      = regexp.MustCompile("^\\s*#\\s+@raw")
 	commentContinuationRegex = regexp.MustCompile("^\\s*#(\\s?)(.*)$")
-	defaultValueRegex        = regexp.MustCompile("^\\s*# @default -- (.*)$")
+	defaultValueRegex        = regexp.MustCompile("^\\s*# @default --(?: (.*))?$")
 	valueTypeRegex           = regexp.MustCompile("^\\((.*?)\\)\\s*(.*)$")
 	valueNotationTypeRegex   = regexp.MustCompile("^\\s*#\\s+@notationType\\s+--\\s+(.*)$")
 	sectionRegex             = regexp.MustCompile("^\\s*# @section -- (.*)$")
@@ -65,6 +65,7 @@ type ChartValueDescription struct {
 	Section      string
 	ValueType    string
 	NotationType string
+	HasDefault   bool // set by @default, even when it gives an empty default
 }
 
 type ChartDocumentationInfo struct {
