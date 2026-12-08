@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
+	"github.com/norwoodj/helm-docs/pkg/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,4 +88,30 @@ func TestInclude_RecursionLimit(t *testing.T) {
 
 	require.ErrorContains(t, err, "rendering template has a nested reference name: loop")
 	assert.Less(t, len(err.Error()), 1000)
+}
+
+func TestValuesTableEscapesPipeInMarkdownCells(t *testing.T) {
+	tmpl := template.New("test").Funcs(util.FuncMap())
+	_, err := tmpl.Parse(getValuesTableTemplates())
+	require.NoError(t, err)
+
+	data := chartTemplateData{
+		Values: []valueRow{
+			{
+				Key:         "command",
+				Type:        "string",
+				Default:     "`\"a|b\"`",
+				Description: "matches a|b",
+			},
+		},
+	}
+
+	var md strings.Builder
+	require.NoError(t, tmpl.ExecuteTemplate(&md, "chart.valuesTableMd", data))
+	assert.Contains(t, md.String(), "| command | string | `\"a\\|b\"` | matches a\\|b |")
+
+	var html strings.Builder
+	require.NoError(t, tmpl.ExecuteTemplate(&html, "chart.valuesTableHtml", data))
+	assert.Contains(t, html.String(), "<td>matches a|b</td>")
+	assert.NotContains(t, html.String(), "\\|")
 }
