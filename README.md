@@ -360,6 +360,17 @@ service:
   annotations: {}
 ```
 
+**Unreleased** · Use `# @default --` with no value to leave the default empty.
+This is useful for an object with a description when its fields are documented in their own rows.
+
+```yaml
+# -- Resource requests and limits
+# @default --
+resources:
+  # -- Resource limits
+  limits: {}
+```
+
 See [example-charts/custom-template/values.yaml](./example-charts/custom-template/values.yaml).
 
 ### Example values

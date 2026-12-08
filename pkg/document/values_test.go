@@ -144,10 +144,10 @@ oscar: 3.14159
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"echo":    {Description: "echo", Default: "some"},
-		"foxtrot": {Description: "foxtrot", Default: "explicit"},
-		"hello":   {Description: "hello", Default: "default"},
-		"oscar":   {Description: "oscar", Default: "values"},
+		"echo":    {Description: "echo", Default: "some", HasDefault: true},
+		"foxtrot": {Description: "foxtrot", Default: "explicit", HasDefault: true},
+		"hello":   {Description: "hello", Default: "default", HasDefault: true},
+		"oscar":   {Description: "oscar", Default: "values", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -251,8 +251,8 @@ oscar: dog
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"recursive.echo": {Description: "echo", Default: "custom"},
-		"oscar":          {Description: "oscar", Default: "default"},
+		"recursive.echo": {Description: "echo", Default: "custom", HasDefault: true},
+		"oscar":          {Description: "oscar", Default: "default", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -338,7 +338,7 @@ oscar: dog
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"recursive": {Description: "an empty object", Default: "default"},
+		"recursive": {Description: "an empty object", Default: "default", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -424,8 +424,8 @@ echo: cat
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"birds": {Description: "birds", Default: "explicit"},
-		"echo":  {Description: "echo", Default: "default value"},
+		"birds": {Description: "birds", Default: "explicit", HasDefault: true},
+		"echo":  {Description: "echo", Default: "default value", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -511,8 +511,8 @@ cats: [echo, foxtrot]
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"cats[0]": {Description: "the black one", Default: "explicit"},
-		"cats[1]": {Description: "the friendly one", Default: "default value"},
+		"cats[0]": {Description: "the black one", Default: "explicit", HasDefault: true},
+		"cats[1]": {Description: "the friendly one", Default: "default value", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -652,9 +652,9 @@ animals:
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"animals[0].elements[0]": {Description: "the black one", Default: "explicit"},
-		"animals[0].elements[1]": {Description: "the friendly one", Default: "default"},
-		"animals[1].elements[0]": {Description: "the sleepy one", Default: "value"},
+		"animals[0].elements[0]": {Description: "the black one", Default: "explicit", HasDefault: true},
+		"animals[0].elements[1]": {Description: "the friendly one", Default: "default", HasDefault: true},
+		"animals[1].elements[0]": {Description: "the sleepy one", Default: "value", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -734,7 +734,7 @@ animals:
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"animals": {Description: "all the animals of the house", Default: "cat and dog"},
+		"animals": {Description: "all the animals of the house", Default: "cat and dog", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -760,7 +760,7 @@ animals:
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"animals[0]": {Description: "all the cats of the house", Default: "only cats here"},
+		"animals[0]": {Description: "all the cats of the house", Default: "only cats here", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -826,7 +826,7 @@ animals:
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"animals.byTrait": {Description: "animals listed by their various characteristics", Default: "animals, you know"},
+		"animals.byTrait": {Description: "animals listed by their various characteristics", Default: "animals, you know", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -902,10 +902,10 @@ animals:
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"animals":                     {Description: "animal stuff", Default: "some"},
-		"animals.byTrait":             {Description: "animals listed by their various characteristics", Default: "explicit"},
-		"animals.byTrait.friendly":    {Description: "the friendly animals of the house", Default: "default"},
-		"animals.byTrait.friendly[0]": {Description: "best cat ever", Default: "value"},
+		"animals":                     {Description: "animal stuff", Default: "some", HasDefault: true},
+		"animals.byTrait":             {Description: "animals listed by their various characteristics", Default: "explicit", HasDefault: true},
+		"animals.byTrait.friendly":    {Description: "the friendly animals of the house", Default: "default", HasDefault: true},
+		"animals.byTrait.friendly[0]": {Description: "best cat ever", Default: "value", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -1001,9 +1001,9 @@ animals:
 	`)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		"animals.birdCount":    {ValueType: intType, Description: "the number of birds we have", Default: "some"},
-		"animals.birds":        {ValueType: listType, Description: "the list of birds we have", Default: "explicit"},
-		"animals.nonWeirdCats": {Description: "the cats that we have that are not weird", Default: "default"},
+		"animals.birdCount":    {ValueType: intType, Description: "the number of birds we have", Default: "some", HasDefault: true},
+		"animals.birds":        {ValueType: listType, Description: "the list of birds we have", Default: "explicit", HasDefault: true},
+		"animals.nonWeirdCats": {Description: "the cats that we have that are not weird", Default: "default", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -1121,8 +1121,8 @@ fullNames:
 `)
 
 	descriptions := map[string]helm.ChartValueDescription{
-		`fullNames."John Norwood"`:         {Description: "who am I", Default: "default"},
-		`websites."stupidchess.jmn23.com"`: {Description: "status of the stupidchess website", Default: "value"},
+		`fullNames."John Norwood"`:         {Description: "who am I", Default: "default", HasDefault: true},
+		`websites."stupidchess.jmn23.com"`: {Description: "status of the stupidchess website", Default: "value", HasDefault: true},
 	}
 
 	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
@@ -1802,4 +1802,58 @@ animals:
 	assert.Len(t, sectionedValueRows.DefaultSection.SectionItems, 2)
 	assert.Equal(t, "animals.ox", sectionedValueRows.DefaultSection.SectionItems[0].Key)
 	assert.Equal(t, "animals.cow", sectionedValueRows.DefaultSection.SectionItems[1].Key)
+}
+
+func TestEmptyDefault(t *testing.T) {
+	helmValues := parseYamlValues(`
+# -- An object
+# @default --
+object:
+  # -- A child
+  child: 1
+# -- A list
+# @default -- 
+list: [1, 2]
+# -- A nil value
+# @default --
+nothing:
+# -- A templated value
+# @notationType -- tpl
+# @default --
+tpl: "{{ .Release.Name }}"
+`)
+
+	valuesRows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
+
+	assert.Nil(t, err)
+	assert.Len(t, valuesRows, 5)
+	for i, key := range []string{"list", "nothing", "object", "object.child", "tpl"} {
+		assert.Equal(t, key, valuesRows[i].Key)
+	}
+	for _, i := range []int{0, 1, 2, 4} {
+		assert.Equal(t, "", valuesRows[i].Default, valuesRows[i].Key)
+		assert.Equal(t, "", valuesRows[i].AutoDefault, valuesRows[i].Key)
+		assert.False(t, valuesRows[i].IsDefaultGenerated, valuesRows[i].Key)
+	}
+	assert.Equal(t, "`1`", valuesRows[3].Default)
+	assert.True(t, valuesRows[3].IsDefaultGenerated)
+}
+
+func TestEmptyDefaultOldStyle(t *testing.T) {
+	helmValues := parseYamlValues(`
+object:
+  child: 1
+`)
+
+	descriptions := map[string]helm.ChartValueDescription{
+		"object": {Description: "An object", HasDefault: true},
+	}
+
+	valuesRows, err := getSortedValuesTableRows(helmValues, descriptions)
+
+	assert.Nil(t, err)
+	assert.Len(t, valuesRows, 1)
+	assert.Equal(t, "object", valuesRows[0].Key)
+	assert.Equal(t, "", valuesRows[0].Default)
+	assert.False(t, valuesRows[0].IsDefaultGenerated)
 }

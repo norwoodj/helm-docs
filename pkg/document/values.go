@@ -98,7 +98,7 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 	}
 
 	// only set description.Default if no fallback (autoDescription.Default) is available
-	isDefaultGenerated := description.Default == "" && autoDescription.Default == ""
+	isDefaultGenerated := !description.HasDefault && !autoDescription.HasDefault
 	if isDefaultGenerated {
 		description.Default = "`nil`"
 	}
@@ -203,7 +203,6 @@ func createValueRow(
 		return parseNilValueType(key, description, autoDescription, column, lineNumber), nil
 	}
 
-	autoDefaultValue := autoDescription.Default
 	defaultValue := description.Default
 	notationType := autoDescription.NotationType
 	defaultType := getTypeName(value)
@@ -216,7 +215,8 @@ func createValueRow(
 		defaultType = notationType
 	}
 
-	isDefaultGenerated := defaultValue == "" && autoDefaultValue == "" && notationType == ""
+	hasDefault := description.HasDefault || autoDescription.HasDefault
+	isDefaultGenerated := !hasDefault && notationType == ""
 	if isDefaultGenerated {
 		jsonEncodedValue, err := jsonMarshalNoEscape(key, value)
 		if err != nil {
@@ -226,7 +226,7 @@ func createValueRow(
 		defaultValue = wrapInCodeSpan(jsonEncodedValue)
 	}
 
-	if defaultValue == "" && autoDefaultValue == "" && notationType != "" {
+	if !hasDefault && notationType != "" {
 		// We want to render custom styles for custom NotationType
 		// So, output a raw default value for this and let the template handle it
 		switch v := value.(type) {
