@@ -77,6 +77,30 @@ mise use -g helm-docs@latest
 This will download and install the [latest release](https://github.com/norwoodj/helm-docs/releases/latest)
 of the tool.
 
+helm-docs can also be installed as a [Helm 4 plugin](https://helm.sh/docs/topics/plugins/) from a signed release archive:
+
+```bash
+VERSION=1.16.0
+curl -sSLO https://raw.githubusercontent.com/norwoodj/helm-docs/master/.github/signature.asc
+helm plugin install "https://github.com/norwoodj/helm-docs/releases/download/v${VERSION}/chart-docs-${VERSION}.tgz" --keyring signature.asc
+helm chart-docs --chart-search-root charts
+```
+
+Alternatively, install the plugin from the git repository, which skips signature verification:
+
+```bash
+helm plugin install https://github.com/norwoodj/helm-docs --version v1.16.0 --verify=false
+```
+
+In both cases the plugin's install hook downloads the release binary matching the plugin version and verifies its checksum.
+
+`helm plugin update chart-docs` works only for the git repository installation. To update a plugin installed from a release archive, uninstall it and install the archive of the new version:
+
+```bash
+helm plugin uninstall chart-docs
+helm plugin install "https://github.com/norwoodj/helm-docs/releases/download/v${VERSION}/chart-docs-${VERSION}.tgz" --keyring signature.asc
+```
+
 To build from source in this repository:
 
 ```bash

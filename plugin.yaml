@@ -1,0 +1,31 @@
+apiVersion: v1
+type: cli/v1
+name: chart-docs
+version: 1.15.1
+runtime: subprocess
+sourceURL: https://github.com/norwoodj/helm-docs
+config:
+  usage: chart-docs [flags]
+  shortHelp: Generate markdown documentation for helm charts
+  longHelp: |-
+    helm-docs automatically generates markdown documentation for helm charts
+    from requirements and values files.
+  ignoreFlags: false
+runtimeConfig:
+  platformCommand:
+    - os: windows
+      command: ${HELM_PLUGIN_DIR}\bin\helm-docs.exe
+    - command: ${HELM_PLUGIN_DIR}/bin/helm-docs
+  platformHooks:
+    install:
+      - os: windows
+        command: powershell.exe
+        args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "& \"$env:HELM_PLUGIN_DIR\\scripts\\install-plugin.ps1\""]
+      - command: sh
+        args: ["-c", "exec sh \"$HELM_PLUGIN_DIR/scripts/install-plugin.sh\""]
+    update:
+      - os: windows
+        command: powershell.exe
+        args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "& \"$env:HELM_PLUGIN_DIR\\scripts\\install-plugin.ps1\""]
+      - command: sh
+        args: ["-c", "exec sh \"$HELM_PLUGIN_DIR/scripts/install-plugin.sh\""]

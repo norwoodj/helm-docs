@@ -39,6 +39,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Validate Helm plugin version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          plugin_version=$(sed -n 's/^version:[[:space:]]*//p' plugin.yaml | tr -d '"')
+          if [[ "v${plugin_version}" != "${RELEASE_TAG}" ]]; then
+            echo "::error::plugin.yaml version '${plugin_version}' does not match release tag '${RELEASE_TAG}'."
+            exit 1
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
@@ -81,6 +91,30 @@ jobs:
         with:
           version: v2.20.3
           args: release
+
+      - name: Set up Helm
+        if: ${{ !env.ACT }}
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+
+      - name: Publish Helm plugin
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          GPG_NAME: ${{ steps.import_gpg.outputs.name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          plugin_dir=dist/helm-plugin/helm-docs
+          mkdir -p "${plugin_dir}/scripts"
+          cp plugin.yaml "${plugin_dir}/"
+          cp scripts/install-plugin.sh scripts/install-plugin.ps1 "${plugin_dir}/scripts/"
+          keyring="${RUNNER_TEMP}/helm-plugin-signing-key.asc"
+          trap 'rm -f "${keyring}"' EXIT
+          gpg --batch --armor --export-secret-keys "${GPG_FINGERPRINT}" > "${keyring}"
+          helm plugin package "${plugin_dir}" --sign --keyring "${keyring}" --key "${GPG_NAME}" -d dist/helm-plugin
+          gh release upload "${RELEASE_TAG}" dist/helm-plugin/*.tgz dist/helm-plugin/*.tgz.prov --clobber
 
       - name: Publish architecture-specific Docker tags
         if: ${{ !env.ACT }}
