@@ -45,9 +45,9 @@ Resulting in a resulting README section like so:
 |-----|------|---------|-------------|
 | config.databasesToCreate[0] | string | `"postgresql"` | default database for storage of database metadata |
 | config.databasesToCreate[1] | string | `"hashbash"` | database for the [hashbash](https://github.com/norwoodj/hashbash-backend-go) project |
-| config.usersToCreate[0] | object | `{"admin":true,"name":"root"}` | admin user |
-| config.usersToCreate[1] | object | `{"name":"hashbash","readwriteDatabases":["hashbash"]}` | user with access to the database with the same name |
-| statefulset.extraVolumes | list | `[{"emptyDir":{},"name":"data"}]` | Additional volumes to be mounted into the database container |
+| config.usersToCreate[0] | object | <pre lang="json">{<br/>  "admin": true,<br/>  "name": "root"<br/>}</pre> | admin user |
+| config.usersToCreate[1] | object | <pre lang="json">{<br/>  "name": "hashbash",<br/>  "readwriteDatabases": [<br/>    "hashbash"<br/>  ]<br/>}</pre> | user with access to the database with the same name |
+| statefulset.extraVolumes | list | <pre lang="json">[<br/>  {<br/>    "emptyDir": {},<br/>    "name": "data"<br/>  }<br/>]</pre> | Additional volumes to be mounted into the database container |
 | statefulset.image.repository | string | `"jnorwood/postgresql:11"` | Image to use for deploying, must support an entrypoint which creates users/databases from appropriate config files |
 | statefulset.image.tag | string | `"18.0831"` |  |
 
@@ -288,7 +288,7 @@ can be used as well:
 | chart.valuesSection                  | Deprecated. Maps to `chart.valuesSectionMd` |
 | chart.valueKeyColumnRenderMd         | This is a hook template if you want to redefine how helm-docs render the key values. |
 | chart.valueTypeColumnRenderMd        | This is a hook template if you want to redefine how helm-docs render the type values. |
-| chart.valueDefaultColumnRenderMd     | This is a hook template if you want to redefine how helm-docs render the default values in `chart.valuesSection` mode. |
+| chart.valueDefaultColumnRenderMd     | This is a hook template if you want to redefine how helm-docs render the default values in `chart.valuesSection` mode. Multi-line values (e.g. objects and lists) are rendered as `<pre>` blocks with `<br/>` line breaks; single-line values are rendered as is. Redefine this template to render all values as single-line code spans. |
 | chart.valueDescriptionColumnRenderMd | This is a hook template if you want to redefine how helm-docs render the description values. |
 | chart.valuesTableHtml                | Like `chart.valuesTableMd` but it is rendered as (X)HTML tags to allow further rendering customization, instead of markdown tables format. |
 | chart.valuesSectionHtml              | Like `chart.valuesSectionMd` but uses `chart.valuesTableHtml` |

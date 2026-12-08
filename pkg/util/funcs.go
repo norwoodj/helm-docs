@@ -23,6 +23,7 @@ func FuncMap() template.FuncMap {
 	f["fromYaml"] = fromYAML
 	f["highlight"] = highlight
 	f["toHTML"] = toHTML
+	f["htmlEscapeJSON"] = htmlEscapeJSON
 	return f
 }
 
@@ -110,4 +111,18 @@ func toHTML(str string) string {
 	renderer := html.NewRenderer(opts)
 
 	return string(markdown.Render(doc, renderer))
+}
+
+// jsonHTMLEscaper converts the Unicode escape sequences emitted by Go's json.Marshal for
+// <, > and & to their HTML entity equivalents.
+var jsonHTMLEscaper = strings.NewReplacer(`\u003c`, "&lt;", `\u003e`, "&gt;", `\u0026`, "&amp;")
+
+// htmlEscapeJSON makes JSON produced by Sprig's toPrettyJson safe to embed in HTML.
+//
+// toPrettyJson escapes <, > and & as Unicode sequences (\u003c, \u003e, \u0026), so those are the
+// only characters that need converting; quotes are left untouched as they are safe in HTML text.
+//
+// This is designed to be called from a template.
+func htmlEscapeJSON(s string) string {
+	return jsonHTMLEscaper.Replace(s)
 }
