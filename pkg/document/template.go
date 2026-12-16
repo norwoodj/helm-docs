@@ -2,7 +2,6 @@ package document
 
 import (
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,7 +69,7 @@ func getVersionTemplates(badgeStyle string) string {
 	versionBuilder := strings.Builder{}
 	versionBuilder.WriteString(`{{ define "chart.version" }}{{ .Version }}{{ end }}\n`)
 	versionBuilder.WriteString(`{{ define "chart.versionBadge" }}`)
-	versionBuilder.WriteString(fmt.Sprintf(`![Version: {{ .Version }}](https://img.shields.io/badge/Version-{{ .Version | replace "-" "--" }}-informational?style=%s) `, badgeStyle))
+	fmt.Fprintf(&versionBuilder, `![Version: {{ .Version }}](https://img.shields.io/badge/Version-{{ .Version | replace "-" "--" }}-informational?style=%s) `, badgeStyle)
 	versionBuilder.WriteString("{{ end }}")
 
 	return versionBuilder.String()
@@ -80,7 +79,7 @@ func getTypeTemplate(badgeStyle string) string {
 	typeBuilder := strings.Builder{}
 	typeBuilder.WriteString(`{{ define "chart.type" }}{{ .Type }}{{ end }}\n`)
 	typeBuilder.WriteString(`{{ define "chart.typeBadge" }}`)
-	typeBuilder.WriteString(fmt.Sprintf("{{ if .Type }}![Type: {{ .Type }}](https://img.shields.io/badge/Type-{{ .Type }}-informational?style=%s) {{ end }}", badgeStyle))
+	fmt.Fprintf(&typeBuilder, "{{ if .Type }}![Type: {{ .Type }}](https://img.shields.io/badge/Type-{{ .Type }}-informational?style=%s) {{ end }}", badgeStyle)
 	typeBuilder.WriteString("{{ end }}")
 
 	return typeBuilder.String()
@@ -90,7 +89,7 @@ func getAppVersionTemplate(badgeStyle string) string {
 	appVersionBuilder := strings.Builder{}
 	appVersionBuilder.WriteString(`{{ define "chart.appVersion" }}{{ .AppVersion }}{{ end }}\n`)
 	appVersionBuilder.WriteString(`{{ define "chart.appVersionBadge" }}`)
-	appVersionBuilder.WriteString(fmt.Sprintf(`{{ if .AppVersion }}![AppVersion: {{ .AppVersion }}](https://img.shields.io/badge/AppVersion-{{ .AppVersion | replace "-" "--" }}-informational?style=%s) {{ end }}`, badgeStyle))
+	fmt.Fprintf(&appVersionBuilder, `{{ if .AppVersion }}![AppVersion: {{ .AppVersion }}](https://img.shields.io/badge/AppVersion-{{ .AppVersion | replace "-" "--" }}-informational?style=%s) {{ end }}`, badgeStyle)
 	appVersionBuilder.WriteString("{{ end }}")
 
 	return appVersionBuilder.String()
@@ -442,7 +441,7 @@ func getDocumentationTemplate(chartDirectory string, chartSearchRoot string, tem
 	log.Debugf("Using template files %s for chart %s", templateFiles, chartDirectory)
 	allTemplateContents := make([]byte, 0)
 	for _, templateFileForChart := range templateFilesForChart {
-		templateContents, err := ioutil.ReadFile(templateFileForChart)
+		templateContents, err := os.ReadFile(templateFileForChart)
 		if err != nil {
 			return "", err
 		}

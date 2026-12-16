@@ -15,7 +15,7 @@ type ChartParsingTestSuite struct {
 	suite.Suite
 }
 
-func (_ *ChartParsingTestSuite) SetupTest() {
+func (*ChartParsingTestSuite) SetupTest() {
 	viper.Set("values-file", "values.yaml")
 }
 
