@@ -14,7 +14,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	go.yaml.in/yaml/v3 v3.0.6
-	helm.sh/helm/v3 v3.22.1
+	helm.sh/helm/v3 v3.22.2
 )
 
 require (
