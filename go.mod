@@ -1,6 +1,8 @@
 module github.com/norwoodj/helm-docs
 
-go 1.26.0
+go 1.27.0
+
+toolchain go1.27.5
 
 require (
 	github.com/Masterminds/sprig/v3 v3.3.0
