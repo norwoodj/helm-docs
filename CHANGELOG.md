@@ -1,3 +1,9 @@
+## Unreleased
+
+### Upgrade notes
+
+- Before upgrading helm-docs, replace repeated leading slashes in `.helmdocsignore` or the file specified by `--ignore-file` with a single slash. For example, change `//charts/skip` to `/charts/skip`. helm-docs now uses Helm v4’s ignore rules, so `//charts/skip` no longer excludes that chart. If no other rule excludes the chart, helm-docs overwrites its `README.md` by default and exits with status `0` ([#412](https://github.com/norwoodj/helm-docs/pull/412)).
+
 ## 1.15.1 (2026-12-01)
 
 Release: [`v1.15.1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.15.1) (`233a2ce`) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.15.0...v1.15.1)
