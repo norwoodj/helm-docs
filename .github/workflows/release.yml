@@ -11,14 +11,14 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  packages: write
-
 jobs:
   release:
     name: Release
-    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -49,6 +49,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
 
       - name: Log in to Docker Hub
         if: ${{ !env.ACT }}
