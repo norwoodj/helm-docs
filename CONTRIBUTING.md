@@ -77,6 +77,13 @@ act -j release
 
 ### Release files and provenance
 
+Add release notes under `## Unreleased` at the top of `CHANGELOG.md`.
+Keep the previous release heading below them so the script can build the
+comparison link. From the repository root, run `scripts/release vX.Y.Z`
+with the new version. The script dates the notes in UTC, leaves an empty
+`## Unreleased` section, signs and commits only `CHANGELOG.md`, and creates
+a local tag. Review the commit and tag before pushing.
+
 Pushing a release tag starts the release workflow. To publish an existing tag
 manually, set `tag` to its name and use it for both the workflow ref and the
 `tag` input.
