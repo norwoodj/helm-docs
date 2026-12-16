@@ -8,8 +8,12 @@ function run_release {
     # Keep the real Git executable out of reach while sourcing the release script.
     local PATH=/dev/null
     function git {
-        echo "$1"
-        if [[ "$1" == "$fail_at" ]]; then
+        local step=$1
+        if [[ "$step" == commit && "${2:-}" == --amend ]]; then
+            step=amend
+        fi
+        echo "$step"
+        if [[ "$step" == "$fail_at" ]]; then
             return 42
         fi
     }
@@ -17,15 +21,20 @@ function run_release {
     source ./release v1.2.3
 }
 
-# An if condition around run_release would disable errexit inside the script.
-set +e
-cliff_failure=$(run_release cliff)
-cliff_status=$?
-commit_failure=$(run_release commit)
-commit_status=$?
-set -e
+function check_release {
+    local fail_at=$1 expected_status=$2 expected_calls=$3 calls status
+    # An if condition around run_release would disable errexit inside the script.
+    set +e
+    calls=$(run_release "$fail_at")
+    status=$?
+    set -e
+    if [[ "$status" != "$expected_status" || "$calls" != "$expected_calls" ]]; then
+        printf 'Failure at %s, got status %s and calls:\n%s\n' "$fail_at" "$status" "$calls" >&2
+        exit 1
+    fi
+}
 
-[[ $cliff_status == 42 && "$cliff_failure" == cliff ]]
-[[ $commit_status == 42 && "$commit_failure" == $'cliff\ncommit' ]]
-success=$(run_release none)
-[[ "$success" == $'cliff\ncommit\ntag' ]]
+check_release commit 42 commit
+check_release cliff 42 $'commit\ncliff'
+check_release amend 42 $'commit\ncliff\namend'
+check_release none 0 $'commit\ncliff\namend\ntag'
