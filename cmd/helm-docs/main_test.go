@@ -90,6 +90,22 @@ func (v *testFlagValue) ValueType() string {
 	return v.typ
 }
 
+func TestBooleanFlagUsageAndError(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	cmd, err := newHelmDocsCommand(helmDocs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if usage := cmd.UsageString(); !strings.Contains(usage, "--dry-run[=true|false]") {
+		t.Errorf("expected usage to show the optional boolean value for --dry-run, got %s", usage)
+	}
+	err = cmd.ParseFlags([]string{"--dry-run=bad"})
+	if err == nil || !strings.Contains(err.Error(), "must be true or false") {
+		t.Errorf("expected --dry-run=bad to report the allowed boolean values, got %v", err)
+	}
+}
+
 func TestSkipsVersionFooter(t *testing.T) {
 	// Ensure the skip-version-footer flag is true, meaning the README should not contain the footer.
 	if err := viper.BindFlagValues(testFlagSet{
