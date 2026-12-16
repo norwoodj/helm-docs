@@ -3,6 +3,7 @@
 ### Upgrade notes
 
 - Before upgrading helm-docs, replace repeated leading slashes in `.helmdocsignore` or the file specified by `--ignore-file` with a single slash. For example, change `//charts/skip` to `/charts/skip`. helm-docs now uses Helm v4’s ignore rules, so `//charts/skip` no longer excludes that chart. If no other rule excludes the chart, helm-docs overwrites its `README.md` by default and exits with status `0` ([#412](https://github.com/norwoodj/helm-docs/pull/412)).
+- `helm-docs --help` and usage messages now show optional values for boolean flags, for example `--dry-run[=true|false]`. You can still use `--dry-run` or `-d` on its own, or set `--dry-run=false` explicitly. For invalid values such as `--dry-run=bad`, helm-docs now reports `must be true or false` and still exits with status `1` ([#396](https://github.com/norwoodj/helm-docs/issues/396)).
 
 ## 1.15.1 (2026-12-01)
 
