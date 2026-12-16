@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+function run_release {
+    local fail_at=$1
+    # Keep the real Git executable out of reach while sourcing the release script.
+    local PATH=/dev/null
+    function git {
+        echo "$1"
+        if [[ "$1" == "$fail_at" ]]; then
+            return 42
+        fi
+    }
+    # shellcheck source=scripts/release
+    source ./release v1.2.3
+}
+
+# An if condition around run_release would disable errexit inside the script.
+set +e
+cliff_failure=$(run_release cliff)
+cliff_status=$?
+commit_failure=$(run_release commit)
+commit_status=$?
+set -e
+
+[[ $cliff_status == 42 && "$cliff_failure" == cliff ]]
+[[ $commit_status == 42 && "$commit_failure" == $'cliff\ncommit' ]]
+success=$(run_release none)
+[[ "$success" == $'cliff\ncommit\ntag' ]]
