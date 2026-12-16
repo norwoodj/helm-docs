@@ -31,7 +31,7 @@ clean:
 
 .PHONY: dist
 dist:
-	goreleaser release --clean --snapshot --skip=sign
+	goreleaser release --clean --snapshot --skip=sign,sbom
 
 .PHONY: help
 help:
