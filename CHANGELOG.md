@@ -2,8 +2,28 @@
 
 ### Upgrade notes
 
-- Before upgrading helm-docs, replace repeated leading slashes in `.helmdocsignore` or the file specified by `--ignore-file` with a single slash. For example, change `//charts/skip` to `/charts/skip`. helm-docs now uses Helm v4’s ignore rules, so `//charts/skip` no longer excludes that chart. If no other rule excludes the chart, helm-docs overwrites its `README.md` by default and exits with status `0` ([#412](https://github.com/norwoodj/helm-docs/pull/412)).
-- `helm-docs --help` and usage messages now show optional values for boolean flags, for example `--dry-run[=true|false]`. You can still use `--dry-run` or `-d` on its own, or set `--dry-run=false` explicitly. For invalid values such as `--dry-run=bad`, helm-docs now reports `must be true or false` and still exits with status `1` ([#396](https://github.com/norwoodj/helm-docs/issues/396)).
+- Before upgrading helm-docs, replace repeated leading slashes in `.helmdocsignore` or the file specified by `--ignore-file` with a single slash. For example, change `//charts/skip` to `/charts/skip`. helm-docs now uses Helm v4's ignore rules, so `//charts/skip` no longer excludes that chart. If no other rule excludes the chart, helm-docs overwrites its `README.md` by default and exits with status `0` ([#412](https://github.com/norwoodj/helm-docs/pull/412)).
+- **Breaking change for Go callers.** If your Go code reads or writes `helm.ChartDocumentationInfo.ChartValues` or `document.DependencyValues.ChartValues` using `*yaml.Node`, switch your import from `gopkg.in/yaml.v3` to `go.yaml.in/yaml/v3`. The two packages define distinct Go types ([#411](https://github.com/norwoodj/helm-docs/pull/411)).
+- When using `toYaml` in custom templates or `@notationType -- yaml` in `values.yaml`, check regenerated Markdown. Multiline strings that start with a newline now keep that leading blank line. `toYaml` now quotes literal `<<` keys and values so they survive a `fromYaml` round trip ([#411](https://github.com/norwoodj/helm-docs/pull/411)).
+- For custom templates that call `toHTML`, check regenerated output. Updating `github.com/gomarkdown/markdown` can change how `toHTML` renders links with quotes in the URL, blockquotes after lists, fenced code inside blockquotes, and Markdown inside `<div>` and `<details>` blocks ([#405](https://github.com/norwoodj/helm-docs/pull/405)).
+- `helm-docs --help` and usage messages now show optional values for boolean flags, such as `--dry-run[=true|false]`. Update scripts or tests that parse help text or invalid boolean flag errors. You can still pass `--dry-run` or `-d` on its own, or set `--dry-run=false`. For invalid values such as `--dry-run=bad`, helm-docs now reports `must be true or false` and still exits with status `1` ([#413](https://github.com/norwoodj/helm-docs/pull/413)).
+- Building helm-docs from source now requires Go 1.27.0 or later. `go.mod` sets `toolchain go1.27.5`, and CI and release builds use Go 1.27.5 ([#404](https://github.com/norwoodj/helm-docs/pull/404)).
+
+### Features
+
+- Add extra Markdown sections in `values.yaml` comments with `# @extra -- <title>`. The default template renders them after the values table, sorted by title, and custom templates can include `{{ template "chart.extras" . }}`. Use a unique title for each section in a chart, because duplicate titles return an error. See the [extra-sections example chart](example-charts/extra-sections) ([#299](https://github.com/norwoodj/helm-docs/pull/299), @ramondeklein).
+
+### Fixes and security
+
+- Preserve Markdown hard line breaks made with two or more trailing spaces ([#299](https://github.com/norwoodj/helm-docs/pull/299), @ramondeklein).
+- Update `github.com/gomarkdown/markdown` to fix an `IsSafeURL` panic on short URLs ([GO-2026-6803](https://pkg.go.dev/vuln/GO-2026-6803), [#405](https://github.com/norwoodj/helm-docs/pull/405), @spencercjh).
+
+### Release and maintenance
+
+- Publish an SPDX 2.3 `.sbom.json` file for each release archive, DEB, and RPM. Archive SBOMs list Go modules, and DEB and RPM SBOMs describe package metadata. GitHub build provenance covers all files in `checksums.txt`, including the SBOMs, plus `checksums.txt` and `checksums.txt.sig`. Container images are not covered. Verify downloads with `gh attestation verify` using the steps in [Release files and provenance](CONTRIBUTING.md#release-files-and-provenance) ([#414](https://github.com/norwoodj/helm-docs/pull/414), @spencercjh).
+- Update the container base image to `alpine:3.25` ([#399](https://github.com/norwoodj/helm-docs/pull/399)), update `github.com/alecthomas/chroma/v3` to `v3.1.1` ([#410](https://github.com/norwoodj/helm-docs/pull/410)), and refresh indirect Go dependencies ([#406](https://github.com/norwoodj/helm-docs/pull/406), @spencercjh).
+- Restrict GitHub Actions permissions and pin `gosec` to `v2.30.0` ([#407](https://github.com/norwoodj/helm-docs/pull/407), @spencercjh). Resolve Go lint findings, log warnings if closing a values or output file fails, and run module, race, `govulncheck`, `golangci-lint`, and workflow checks on pull requests ([#409](https://github.com/norwoodj/helm-docs/pull/409), @spencercjh).
+- Update `docker/setup-buildx-action` ([#398](https://github.com/norwoodj/helm-docs/pull/398)) and `crazy-max/ghaction-import-gpg` ([#402](https://github.com/norwoodj/helm-docs/pull/402)). Add a three-day Dependabot cooldown, group GitHub Actions and `golang.org/x/*` updates, and make `scripts/release` stop on errors ([#408](https://github.com/norwoodj/helm-docs/pull/408), @spencercjh).
 
 ## 1.15.1 (2026-12-01)
 
