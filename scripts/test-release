@@ -24,13 +24,13 @@ function date {
 }
 
 function check_release {
-    local fail_at=$1 expected_status=$2 status
+    local fail_at=$1 expected_status=$2 version=${3:-v1.2.3} status
     cp original CHANGELOG.md
     : > calls
     # An if condition around source would disable errexit inside the script.
     set +e
     # shellcheck source=scripts/release
-    (source "$script_dir/release" v1.2.3)
+    (source "$script_dir/release" "$version")
     status=$?
     set -e
     if [[ "$status" != "$expected_status" ]]; then
@@ -77,6 +77,17 @@ Release: [`v1.2.3`](https://github.com/norwoodj/helm-docs/releases/tag/v1.2.3) |
 EOF
 tail -n +2 original >> expected
 diff -u expected CHANGELOG.md
+
+for version in v1.2.2 v1.2.1 v1.1.10 v0.10.0; do
+    check_release invalid 1 "$version"
+    cmp original CHANGELOG.md
+    if grep -Eq '^(commit |tag v)' calls; then
+        echo "Committed or tagged an older or equal version $version" >&2
+        exit 1
+    fi
+done
+check_release none 0 v1.10.0
+grep -Fxq 'tag v1.10.0' calls
 
 for heading in '## Unreleased' '## 1.2.3'; do
     printf '%s\n\n## 1.2.2 (2026-01-01)\n\n- Older notes.\n' "$heading" > original

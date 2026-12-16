@@ -36,8 +36,10 @@ function main {
         echo "Expected notes under ## Unreleased followed by a previous release in CHANGELOG.md" >&2
         exit 1
     fi
-    if [[ "$previous_version" == "$release_version" ]]; then
-        echo "CHANGELOG.md already contains $release_version" >&2
+    # Compare major, minor and patch numerically, including in clones without tags.
+    if ! printf '%s\n' "${previous_version#v}" "${release_version#v}" |
+        LC_ALL=C sort -t. -k1,1n -k2,2n -k3,3n -Cu; then
+        echo "Release version $release_version must be newer than $previous_version" >&2
         exit 1
     fi
 
