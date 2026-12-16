@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+set -euo pipefail
+
 function main {
     local release_version=${1:-}
 
@@ -19,4 +21,4 @@ function main {
     git tag "${release_version}"
 }
 
-main "${@}"
+main "${1:-}"
