@@ -48,7 +48,7 @@ func formatNextObjectKeyPrefix(prefix string, key string) string {
 	if prefix != "" {
 		nextPrefix = fmt.Sprintf("%s.%s", prefix, escapedKey)
 	} else {
-		nextPrefix = fmt.Sprintf("%s", escapedKey)
+		nextPrefix = escapedKey
 	}
 
 	return nextPrefix
@@ -240,7 +240,7 @@ func createValueRowsFromList(
 	// If we encounter an empty list, it should be documented if no parent object or list had a description or if this
 	// list has a description
 	if len(values.Content) == 0 {
-		if !(documentLeafNodes || hasDescription || autoDescription.Description != "") {
+		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -333,7 +333,7 @@ func createValueRowsFromObject(
 
 		// Otherwise, we have a leaf empty object node that should be documented if no object up the recursion chain had
 		// a description or if this object has a description
-		if !(documentLeafNodes || hasDescription || autoDescription.Description != "") {
+		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -424,7 +424,7 @@ func createValueRowsFromField(
 	case yaml.ScalarNode:
 		autoDescription := getDescriptionFromNode(key)
 		description, hasDescription := keysToDescriptions[prefix]
-		if !(documentLeafNodes || hasDescription || autoDescription.Description != "") {
+		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 

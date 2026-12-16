@@ -3,7 +3,6 @@ package helm
 import (
 	"bufio"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,15 +15,15 @@ import (
 )
 
 var (
-	valuesDescriptionRegex   = regexp.MustCompile("^\\s*#\\s*(.*)\\s+--\\s*(.*)$")
-	rawDescriptionRegex      = regexp.MustCompile("^\\s*#\\s+@raw")
-	commentContinuationRegex = regexp.MustCompile("^\\s*#(\\s?)(.*)$")
-	defaultValueRegex        = regexp.MustCompile("^\\s*# @default -- (.*)$")
-	valueTypeRegex           = regexp.MustCompile("^\\((.*?)\\)\\s*(.*)$")
-	valueNotationTypeRegex   = regexp.MustCompile("^\\s*#\\s+@notationType\\s+--\\s+(.*)$")
-	sectionRegex             = regexp.MustCompile("^\\s*# @section -- (.*)$")
-	extraRegex               = regexp.MustCompile("^\\s*# @extra -- (.*)$")
-	extraContinuationRegex   = regexp.MustCompile("^\\s*# ?(.*)$")
+	valuesDescriptionRegex   = regexp.MustCompile(`^\s*#\s*(.*)\s+--\s*(.*)$`)
+	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
+	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
+	defaultValueRegex        = regexp.MustCompile(`^\s*# @default -- (.*)$`)
+	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
+	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(.*)$`)
+	sectionRegex             = regexp.MustCompile(`^\s*# @section -- (.*)$`)
+	extraRegex               = regexp.MustCompile(`^\s*# @extra -- (.*)$`)
+	extraContinuationRegex   = regexp.MustCompile(`^\s*# ?(.*)$`)
 )
 
 type ChartMetaMaintainer struct {
@@ -88,12 +87,12 @@ func getYamlFileContents(filename string) ([]byte, error) {
 		return nil, err
 	}
 
-	yamlFileContents, err := ioutil.ReadFile(filename)
+	yamlFileContents, err := os.ReadFile(filename)
 	if err != nil {
 		panic(err)
 	}
 
-	return []byte(strings.Replace(string(yamlFileContents), "\r\n", "\n", -1)), nil
+	return []byte(strings.ReplaceAll(string(yamlFileContents), "\r\n", "\n")), nil
 }
 
 func isErrorInReadingNecessaryFile(filePath string, loadError error) bool {
@@ -249,7 +248,11 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		return map[string]ChartValueDescription{}, map[string]string{}, err
 	}
 
-	defer valuesFile.Close()
+	defer func() {
+		if err := valuesFile.Close(); err != nil {
+			log.Warnf("Error closing values file %s: %s", valuesPath, err)
+		}
+	}()
 
 	// Extra sections are collected in their own buffer, so an @extra block that
 	// follows a value description (and its @default, @section, ...) doesn't

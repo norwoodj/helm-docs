@@ -55,7 +55,11 @@ func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, char
 	}
 
 	if !dryRun {
-		defer outputFile.Close()
+		defer func() {
+			if err := outputFile.Close(); err != nil {
+				log.Warnf("Error closing documentation file %s: %s", outputFile.Name(), err)
+			}
+		}()
 	}
 
 	var output bytes.Buffer
