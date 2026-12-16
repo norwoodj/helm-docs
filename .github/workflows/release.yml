@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to publish (e.g. v1.15.0)"
+        description: "Existing release tag (must match the workflow ref, e.g. --ref v1.15.0)"
         required: true
         type: string
 
@@ -17,6 +17,8 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -39,6 +41,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # GitHub attests the triggering ref and SHA, even when checkout uses a different ref.
+      - name: Verify release source
+        if: ${{ !env.ACT }}
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Run the workflow on tag $RELEASE_TAG and check that the tag still points to $GITHUB_SHA."
+            exit 1
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
@@ -50,6 +63,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      - name: Install Syft
+        if: ${{ !env.ACT }}
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
 
       - name: Log in to Docker Hub
         if: ${{ !env.ACT }}
@@ -79,9 +98,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
         with:
           version: v2.20.3
           args: release
+
+      - name: Collect provenance subjects
+        if: ${{ !env.ACT }}
+        working-directory: dist
+        run: |
+          sha256sum --check --strict checksums.txt
+          # Include the signed manifest and its detached signature without modifying either.
+          {
+            cat checksums.txt
+            sha256sum checksums.txt checksums.txt.sig
+          } > "$RUNNER_TEMP/release-subjects.txt"
+
+      - name: Attest build provenance for release files
+        if: ${{ !env.ACT }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/release-subjects.txt
 
       - name: Publish architecture-specific Docker tags
         if: ${{ !env.ACT }}

@@ -30,6 +30,14 @@ archives:
       {{- else if eq .Arch "arm" }}{{ .Arch }}{{ .Arm }}
       {{- else }}{{ .Arch }}{{ end }}
 
+sboms:
+  - id: archives
+    artifacts: archive
+    args: ["file:$artifact", "--output", "spdx-json=$document"]
+  - id: packages
+    artifacts: package
+    args: ["file:$artifact", "--output", "spdx-json=$document"]
+
 checksum:
   name_template: checksums.txt
 snapshot:

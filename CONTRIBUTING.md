@@ -75,6 +75,38 @@ see if a release will work as expected.
 act -j release
 ```
 
+### Release files and provenance
+
+Pushing a release tag starts the release workflow. To publish an existing tag
+manually, set `tag` to its name and use it for both the workflow ref and the
+`tag` input.
+
+```bash
+gh workflow run release.yml --ref "$tag" -f tag="$tag"
+```
+
+GitHub records the triggering ref and commit in the build provenance. The
+workflow checks both against the requested tag and checkout before publishing.
+Manual runs use the workflow version at the tag.
+
+Each release archive, DEB and RPM has a matching `.sbom.json` file in SPDX 2.3
+format. Syft lists Go modules in the archive SBOMs and package metadata in the
+DEB and RPM SBOMs. For the Go dependencies of a Linux package, use the archive
+SBOM for the same version and architecture.
+
+GitHub build provenance covers all files listed in `checksums.txt`, including
+the SBOMs, plus `checksums.txt` and its detached GPG signature `checksums.txt.sig`.
+Container images and GitHub-generated source archives are outside this scope.
+To verify a download, set `file` to its local path and run the following command.
+
+```bash
+gh attestation verify "$file" --repo norwoodj/helm-docs
+```
+
+To reproduce the CI snapshot with SBOMs, install Syft v1.57.2 and run
+`goreleaser release --clean --snapshot --skip=sign`. The local `make dist`
+target skips SBOM generation.
+
 ### Homebrew formula
 
 After GoReleaser publishes a tagged release, the release workflow generates

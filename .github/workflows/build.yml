@@ -89,11 +89,31 @@ jobs:
           version: v2.20.3
           args: check
 
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.3
           args: release --snapshot --skip=sign
+
+      - name: Check release SBOMs
+        working-directory: dist
+        run: |
+          for file in *.tar.gz *.deb *.rpm; do
+            checksum=$(sha256sum "$file")
+            grep -Fx "$checksum" checksums.txt
+            grep -Fx "$(sha256sum "$file.sbom.json")" checksums.txt
+            jq -e --arg file "$file" --arg digest "${checksum%% *}" '
+              .spdxVersion == "SPDX-2.3" and .name == $file and
+              (.packages | length > 1) and
+              any(.packages[]; .name == $file and
+                any(.checksums[]; .algorithm == "SHA256" and .checksumValue == $digest))
+            ' "$file.sbom.json"
+          done
 
       - name: Check Homebrew formula
         run: |
