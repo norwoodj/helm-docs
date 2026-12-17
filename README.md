@@ -486,6 +486,21 @@ configMap:
   not real config param: value
 ```
 
+### Sections
+You can group values into separate tables under `### <Section Name>` headings using the `@section -- <Section Name>` tag after the description line:
+
+```yaml
+# -- Ingress class name
+# @section -- Networking
+ingressClass: nginx
+```
+
+Once at least one value declares a section, any remaining un-sectioned values are grouped under `### Other Values`, which is always rendered after all named sections.
+
+Section order is controlled by `-r` / `--sort-sections-order` (`file` by default, or `alphanum`). Because `-r file` preserves first-seen section order after values are sorted by `-s` / `--sort-values-order` (`alphanum` by default), pass `-s file -r file` together to keep named sections in first-seen order and rows in `values.yaml` order within each section (`Other Values` still appears last, and `global`/dependency values remain grouped separately when `-u` is used).
+
+See [here](./example-charts/sections/values.yaml) for an example.
+
 ### Extra sections
 You can define extra documentation (rendered after the values) that can contain any markdown. This can be done
 using the `@extra -- <title>` tag. All comment lines after this tag, up to the next non-comment line or the next
@@ -614,6 +629,7 @@ For a more concrete examples on how to do these custom rendering, see [example h
 ## Strict linting
 
 Sometimes you might want to enforce helm-docs to fail when some values are not documented correctly.
+When validation passes, `helm-docs -x` proceeds to write the README files; add `-d` (`--dry-run`) for a read-only check.
 
 By default, this option is turned off:
 
@@ -664,7 +680,7 @@ controller.livenessProbe.httpGet.port
 controller.publishService
 ```
 
-It is also possible to ignore specific errors using the `-y` argument.
+It is also possible to ignore specific errors using the `-y` argument. Note that `-y` exempts only the matching path itself (not its child keys), and because strict-mode paths are joined with `.`, `-y a.b` matches both nested `a.b` and a top-level key literally named `a.b`.
 
 ```shell
 helm-docs -x -y="controller.name" -y="controller.service"  -c  example-charts/helm-3

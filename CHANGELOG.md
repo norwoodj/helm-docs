@@ -1,5 +1,22 @@
 ## Unreleased
 
+### Upgrade notes
+
+- Check regenerated Markdown if `values.yaml` has extra whitespace around `@default`, `@section`, or `@extra` (now parsed as tags), empty `@default`/`@section`/`@extra`/`@notationType` tags (no longer matched as tags), `@notationType` on scalar values (`int`, `float`, `bool`), `--` on the first line of a value description, or literal `# --` lines inside `@raw` blocks ([#417](https://github.com/norwoodj/helm-docs/pull/417)).
+- helm-docs now logs warnings to stderr without changing the exit status for repeated `# --` lines in a comment block, malformed `@default`, `@section`, `@notationType`, and `@extra` tags, and loaded `--template-files` with no document body (which now render empty output instead of literal `\n`) ([#417](https://github.com/norwoodj/helm-docs/pull/417)).
+
+### Fixes
+
+- Use quote-aware splitting for value description lines so inline flags such as `--debug` stay intact on the first description line while double-quoted legacy key paths containing `--` and escaped quotes still parse as keys ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Accept flexible whitespace (`\s+`) in `@default`, `@section`, and `@extra` tags to match `@notationType`, require non-empty values for all four tags, skip `@default`/`@section`/`@notationType` tags and `@raw` bodies during legacy key scanning, and stop `# --` prefix pre-scanning at `# @raw` so literal `# --` lines stay intact in raw descriptions ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Log warnings for repeated `# --` lines in a comment block and for malformed `@default`, `@section`, `@notationType`, and `@extra` annotations outside `@raw` and `@extra` bodies ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Format scalar defaults (`int`, `float`, `bool`) under `@notationType` directly instead of rendering Go `%!s(...)` strings, and preserve YAML float literals such as `1.0` and `.inf` under `@notationType -- yaml` without leaking attached YAML comments ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Remove five stray literal `\n` suffixes after `{{ end }}` in built-in templates (`chart.version`, `chart.type`, `chart.appVersion`, `chart.homepage`, `chart.kubeVersion`) and warn when loaded `--template-files` have no document body (empty or only named definitions), which now render empty output instead of literal `\n` ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+
+### Docs
+
+- Document `@section` grouping and `-s file -r file` ordering in `README.md`, and clarify that `-x` writes README files when validation passes (use `-d` for a read-only check) and that `-y` exempts only the exact path (not child keys), matching both nested paths and top-level keys containing dots ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+
 ## 1.16.0 (2026-12-16)
 
 Release: [`v1.16.0`](https://github.com/norwoodj/helm-docs/releases/tag/v1.16.0) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.15.1...v1.16.0)

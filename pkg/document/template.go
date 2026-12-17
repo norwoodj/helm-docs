@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
+	"text/template/parse"
 
 	"github.com/norwoodj/helm-docs/pkg/util"
 
@@ -67,7 +68,7 @@ func getDeprecatedTemplate() string {
 
 func getVersionTemplates(badgeStyle string) string {
 	versionBuilder := strings.Builder{}
-	versionBuilder.WriteString(`{{ define "chart.version" }}{{ .Version }}{{ end }}\n`)
+	versionBuilder.WriteString(`{{ define "chart.version" }}{{ .Version }}{{ end }}`)
 	versionBuilder.WriteString(`{{ define "chart.versionBadge" }}`)
 	fmt.Fprintf(&versionBuilder, `![Version: {{ .Version }}](https://img.shields.io/badge/Version-{{ .Version | replace "-" "--" }}-informational?style=%s) `, badgeStyle)
 	versionBuilder.WriteString("{{ end }}")
@@ -77,7 +78,7 @@ func getVersionTemplates(badgeStyle string) string {
 
 func getTypeTemplate(badgeStyle string) string {
 	typeBuilder := strings.Builder{}
-	typeBuilder.WriteString(`{{ define "chart.type" }}{{ .Type }}{{ end }}\n`)
+	typeBuilder.WriteString(`{{ define "chart.type" }}{{ .Type }}{{ end }}`)
 	typeBuilder.WriteString(`{{ define "chart.typeBadge" }}`)
 	fmt.Fprintf(&typeBuilder, "{{ if .Type }}![Type: {{ .Type }}](https://img.shields.io/badge/Type-{{ .Type }}-informational?style=%s) {{ end }}", badgeStyle)
 	typeBuilder.WriteString("{{ end }}")
@@ -87,7 +88,7 @@ func getTypeTemplate(badgeStyle string) string {
 
 func getAppVersionTemplate(badgeStyle string) string {
 	appVersionBuilder := strings.Builder{}
-	appVersionBuilder.WriteString(`{{ define "chart.appVersion" }}{{ .AppVersion }}{{ end }}\n`)
+	appVersionBuilder.WriteString(`{{ define "chart.appVersion" }}{{ .AppVersion }}{{ end }}`)
 	appVersionBuilder.WriteString(`{{ define "chart.appVersionBadge" }}`)
 	fmt.Fprintf(&appVersionBuilder, `{{ if .AppVersion }}![AppVersion: {{ .AppVersion }}](https://img.shields.io/badge/AppVersion-{{ .AppVersion | replace "-" "--" }}-informational?style=%s) {{ end }}`, badgeStyle)
 	appVersionBuilder.WriteString("{{ end }}")
@@ -115,7 +116,7 @@ func getDescriptionTemplate() string {
 
 func getHomepageTemplate() string {
 	homepageBuilder := strings.Builder{}
-	homepageBuilder.WriteString(`{{ define "chart.homepage" }}{{ .Home }}{{ end }}\n`)
+	homepageBuilder.WriteString(`{{ define "chart.homepage" }}{{ .Home }}{{ end }}`)
 	homepageBuilder.WriteString(`{{ define "chart.homepageLine" }}`)
 	homepageBuilder.WriteString("{{ if .Home }}**Homepage:** <{{ .Home }}>{{ end }}")
 	homepageBuilder.WriteString("{{ end }}")
@@ -171,7 +172,7 @@ func getRequirementsTableTemplates() string {
 	requirementsSectionBuilder := strings.Builder{}
 	requirementsSectionBuilder.WriteString(`{{ define "chart.requirementsHeader" }}## Requirements{{ end }}`)
 
-	requirementsSectionBuilder.WriteString(`{{ define "chart.kubeVersion" }}{{ .KubeVersion }}{{ end }}\n`)
+	requirementsSectionBuilder.WriteString(`{{ define "chart.kubeVersion" }}{{ .KubeVersion }}{{ end }}`)
 	requirementsSectionBuilder.WriteString(`{{ define "chart.kubeVersionLine" }}`)
 	requirementsSectionBuilder.WriteString("{{ if .KubeVersion }}Kubernetes: `{{ .KubeVersion }}`{{ end }}")
 	requirementsSectionBuilder.WriteString("{{ end }}")
@@ -496,6 +497,10 @@ func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentatio
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if len(templateFiles) > 0 && parse.IsEmptyTree(documentationTemplate.Root) {
+		log.Warnf("Loaded template files for chart %s have no document body (empty or only named definitions); rendered output will be empty", chartDocumentationInfo.ChartDirectory)
 	}
 
 	return documentationTemplate, nil

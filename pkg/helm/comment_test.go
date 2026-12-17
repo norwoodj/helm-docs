@@ -1,11 +1,32 @@
 package helm_test
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
+	log "github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prevOut := log.StandardLogger().Out
+	prevLevel := log.GetLevel()
+	log.SetOutput(&buf)
+	log.SetLevel(log.WarnLevel)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetLevel(prevLevel)
+	})
+	return &buf
+}
 
 func TestParseCommentStopsAtExtra(t *testing.T) {
 	key, c := helm.ParseComment([]string{
@@ -24,4 +45,173 @@ func TestParseCommentEmpty(t *testing.T) {
 	key, c := helm.ParseComment(nil)
 	assert.Equal(t, "", key)
 	assert.Equal(t, helm.ChartValueDescription{}, c)
+}
+
+func TestParseCommentPreservesFlagsAndQuotedPaths(t *testing.T) {
+	t.Run("new-style comment with inline flags", func(t *testing.T) {
+		key, c := helm.ParseComment([]string{
+			"# -- Pass --debug and --verbose to the server.",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Pass --debug and --verbose to the server.", c.Description)
+	})
+
+	t.Run("legacy named comment with inline flags", func(t *testing.T) {
+		key, c := helm.ParseComment([]string{
+			"# extraArgs -- Pass --debug and --verbose to the server.",
+		})
+		assert.Equal(t, "extraArgs", key)
+		assert.Equal(t, "Pass --debug and --verbose to the server.", c.Description)
+	})
+
+	t.Run("quoted legacy key containing delimiter", func(t *testing.T) {
+		key, c := helm.ParseComment([]string{
+			`# "foo -- bar" -- Pass --debug to the server.`,
+		})
+		assert.Equal(t, `"foo -- bar"`, key)
+		assert.Equal(t, "Pass --debug to the server.", c.Description)
+	})
+
+	t.Run("nested quoted legacy key containing delimiter", func(t *testing.T) {
+		key, c := helm.ParseComment([]string{
+			`# service.annotations."foo -- bar" -- Pass --debug to the server.`,
+		})
+		assert.Equal(t, `service.annotations."foo -- bar"`, key)
+		assert.Equal(t, "Pass --debug to the server.", c.Description)
+	})
+
+	t.Run("quoted legacy key with escaped quote and delimiter", func(t *testing.T) {
+		key, c := helm.ParseComment([]string{
+			`# a."b \" -- c" -- Pass --debug to the server.`,
+		})
+		assert.Equal(t, `a."b \" -- c"`, key)
+		assert.Equal(t, "Pass --debug to the server.", c.Description)
+	})
+}
+
+func TestParseCommentFlexibleTagSpacing(t *testing.T) {
+	buf := captureWarnings(t)
+	key, c := helm.ParseComment([]string{
+		"# -- Storage class name.",
+		"#  @default   --   cluster default",
+		"#  @section   --   Persistence",
+		"#  @notationType   --   tpl",
+		"#  @extra   --   Storage",
+		"# Additional details.",
+	})
+	assert.Equal(t, "", key)
+	assert.Equal(t, "Storage class name.", c.Description)
+	assert.Equal(t, "cluster default", c.Default)
+	assert.Equal(t, "Persistence", c.Section)
+	assert.Equal(t, "tpl", c.NotationType)
+	assert.Empty(t, buf.String())
+}
+
+func TestParseCommentWarningsAndRawBoundaries(t *testing.T) {
+	t.Run("repeated prefix warns and keeps last group", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# -- First line.",
+			"# -- Second line.",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Second line.", c.Description)
+		assert.Contains(t, buf.String(), "Multiple '# --' lines")
+	})
+
+	t.Run("plain comment before single prefix does not warn", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# Section header",
+			"# -- Actual description.",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Actual description.", c.Description)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("malformed value tags warn", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, _ = helm.ParseComment([]string{
+			"# -- Image tag.",
+			"# @default: appVersion",
+			"# @section Networking",
+			"# @notationType --   ",
+		})
+		out := buf.String()
+		assert.Contains(t, out, "Malformed @default annotation")
+		assert.Contains(t, out, "Malformed @section annotation")
+		assert.Contains(t, out, "Malformed @notationType annotation")
+	})
+
+	t.Run("raw block preserves literal # -- and skips malformed tag warnings", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# -- Raw example.",
+			"# @raw",
+			"# -- literal example",
+			"# @default: literal text inside raw block",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Raw example.\n-- literal example\n@default: literal text inside raw block", c.Description)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("indented legacy raw block preserves literal # --", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"  # parent.child -- First line.",
+			"  # @raw",
+			"  # -- literal example",
+		})
+		assert.Equal(t, "parent.child", key)
+		assert.Equal(t, "First line.\n-- literal example", c.Description)
+		assert.Empty(t, buf.String())
+	})
+}
+
+func TestParseChartInformationExtraSpacingAndWarnings(t *testing.T) {
+	buf := captureWarnings(t)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(`# -- Extra CLI flags such as --debug.
+#  @default   --   []
+#  @section   --   Runtime
+#  @extra   --   Runtime Notes
+# Line inside extra section.
+# @extra not a header inside body
+extraArgs: []
+
+# -- Example with raw body.
+# @raw
+# -- literal line inside raw
+# @extra MissingDashesInRaw
+rawExample: ""
+
+# @extra MissingDashes
+
+# -- Tag override.
+# @default -- appVersion
+tag: ""
+
+parent:
+  # parent.child -- First line.
+  # @raw
+  # -- literal example
+  child: value
+`), 0600))
+
+	viper.Set("values-file", "values.yaml")
+	t.Cleanup(viper.Reset)
+
+	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"Runtime Notes": "Line inside extra section.\n@extra not a header inside body",
+	}, info.Extras)
+	assert.NotContains(t, info.ChartValuesDescriptions, "@default")
+	assert.Equal(t, "First line.\n-- literal example", info.ChartValuesDescriptions["parent.child"].Description)
+	assert.Contains(t, buf.String(), "Malformed @extra annotation")
+	assert.NotContains(t, buf.String(), "MissingDashesInRaw")
+	assert.Equal(t, 1, strings.Count(buf.String(), "Malformed @extra annotation"))
 }
