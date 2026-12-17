@@ -500,7 +500,7 @@ func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentatio
 	}
 
 	if len(templateFiles) > 0 && parse.IsEmptyTree(documentationTemplate.Root) {
-		log.Warnf("All loaded template files for chart %s contain only named definitions and no document body; rendered output will be empty", chartDocumentationInfo.ChartDirectory)
+		log.Warnf("Loaded template files for chart %s have no document body (empty or only named definitions); rendered output will be empty", chartDocumentationInfo.ChartDirectory)
 	}
 
 	return documentationTemplate, nil

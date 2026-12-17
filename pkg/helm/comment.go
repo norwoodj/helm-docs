@@ -30,6 +30,10 @@ func splitValueDescriptionLine(line string) (string, string, bool) {
 
 	inQuotes := false
 	for i := 0; i < len(rest); i++ {
+		if inQuotes && rest[i] == '\\' && i+1 < len(rest) {
+			i++
+			continue
+		}
 		if rest[i] == '"' {
 			inQuotes = !inQuotes
 			continue

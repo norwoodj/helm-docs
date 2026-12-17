@@ -108,7 +108,7 @@ func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing
 	info := helm.ChartDocumentationInfo{ChartDirectory: dir}
 	tpl, err := newChartDocumentationTemplate(info, dir, []string{"shared.gotmpl", "local.gotmpl"}, "flat-square")
 	require.NoError(t, err)
-	assert.Contains(t, buf.String(), "contain only named definitions and no document body")
+	assert.Contains(t, buf.String(), "have no document body")
 
 	var out strings.Builder
 	require.NoError(t, tpl.Execute(&out, chartTemplateData{ChartDocumentationInfo: info}))

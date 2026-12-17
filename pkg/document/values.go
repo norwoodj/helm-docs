@@ -489,11 +489,17 @@ func createValueRowsFromField(
 			return []valueRow{leafValueRow}, err
 		case floatTag:
 			if autoDescription.NotationType == yamlType {
-				marshaled, err := yaml.Marshal(value)
+				// Copy the node without attached comments so yaml.Marshal preserves the
+				// YAML float representation (such as 1.0 or .inf) without leaking comments.
+				nodeCopy := *value
+				nodeCopy.HeadComment = ""
+				nodeCopy.LineComment = ""
+				nodeCopy.FootComment = ""
+				marshaled, err := yaml.Marshal(&nodeCopy)
 				if err != nil {
 					return nil, err
 				}
-				leafValueRow, err := createValueRow(prefix, []byte(strings.TrimSuffix(string(marshaled), "\n")), description, autoDescription, key.Column, key.Line)
+				leafValueRow, err := createValueRow(prefix, []byte(strings.TrimRight(string(marshaled), "\n")), description, autoDescription, key.Column, key.Line)
 				return []valueRow{leafValueRow}, err
 			}
 			var decodedValue float64

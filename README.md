@@ -497,7 +497,7 @@ ingressClass: nginx
 
 Once at least one value declares a section, any remaining un-sectioned values are grouped under `### Other Values`, which is always rendered after all named sections.
 
-Section order is controlled by `-r` / `--sort-sections-order` (`file` by default, or `alphanum`). Because `-r file` preserves first-seen section order after values are sorted by `-s` / `--sort-values-order` (`alphanum` by default), pass `-s file -r file` together to keep named sections in first-seen order and rows in `values.yaml` order within each section (`Other Values` still appears last).
+Section order is controlled by `-r` / `--sort-sections-order` (`file` by default, or `alphanum`). Because `-r file` preserves first-seen section order after values are sorted by `-s` / `--sort-values-order` (`alphanum` by default), pass `-s file -r file` together to keep named sections in first-seen order and rows in `values.yaml` order within each section (`Other Values` still appears last, and `global`/dependency values remain grouped separately when `-u` is used).
 
 See [here](./example-charts/sections/values.yaml) for an example.
 

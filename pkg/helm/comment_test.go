@@ -79,6 +79,14 @@ func TestParseCommentPreservesFlagsAndQuotedPaths(t *testing.T) {
 		assert.Equal(t, `service.annotations."foo -- bar"`, key)
 		assert.Equal(t, "Pass --debug to the server.", c.Description)
 	})
+
+	t.Run("quoted legacy key with escaped quote and delimiter", func(t *testing.T) {
+		key, c := helm.ParseComment([]string{
+			`# a."b \" -- c" -- Pass --debug to the server.`,
+		})
+		assert.Equal(t, `a."b \" -- c"`, key)
+		assert.Equal(t, "Pass --debug to the server.", c.Description)
+	})
 }
 
 func TestParseCommentFlexibleTagSpacing(t *testing.T) {

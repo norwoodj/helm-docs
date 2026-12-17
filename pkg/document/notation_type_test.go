@@ -19,7 +19,7 @@ count: 33
 
 # -- (float) Whole float
 # @notationType -- yaml
-wholeFloat: 1.0
+wholeFloat: 1.0 # inline comment should not leak
 
 # -- Fractional float
 # @notationType -- yaml
