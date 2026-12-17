@@ -1,5 +1,9 @@
 ## Unreleased
 
+## 1.16.1 (2026-12-17)
+
+Release: [`v1.16.1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.16.1) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.16.0...v1.16.1)
+
 ### Upgrade notes
 
 - Check regenerated Markdown if `values.yaml` has extra whitespace around `@default`, `@section`, or `@extra` (now parsed as tags), empty `@default`/`@section`/`@extra`/`@notationType` tags (no longer matched as tags), `@notationType` on scalar values (`int`, `float`, `bool`), `--` on the first line of a value description, or literal `# --` lines inside `@raw` blocks ([#417](https://github.com/norwoodj/helm-docs/pull/417)).
@@ -16,7 +20,7 @@
 ### Docs
 
 - Document `@section` grouping and `-s file -r file` ordering in `README.md`, and clarify that `-x` writes README files when validation passes (use `-d` for a read-only check) and that `-y` exempts only the exact path (not child keys), matching both nested paths and top-level keys containing dots ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
-- Add the `helm-docs` Agent Skill at [`skills/helm-docs/SKILL.md`](skills/helm-docs/SKILL.md) to guide AI coding agents on `values.yaml` annotations, `README.md.gotmpl` templates, strict-mode caveats, and CLI usage ([#390](https://github.com/norwoodj/helm-docs/issues/390), @spencercjh).
+- Add the `helm-docs` Agent Skill at [`skills/helm-docs/SKILL.md`](skills/helm-docs/SKILL.md) to guide AI coding agents on `values.yaml` annotations, `README.md.gotmpl` templates, strict-mode caveats, and CLI usage ([#390](https://github.com/norwoodj/helm-docs/issues/390), [#418](https://github.com/norwoodj/helm-docs/pull/418), @spencercjh).
 
 ## 1.16.0 (2026-12-16)
 
