@@ -499,7 +499,7 @@ func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentatio
 		}
 	}
 
-	if len(templateFiles) > 0 && parse.IsEmptyTree(documentationTemplate.Tree.Root) {
+	if len(templateFiles) > 0 && parse.IsEmptyTree(documentationTemplate.Root) {
 		log.Warnf("All loaded template files for chart %s contain only named definitions and no document body; rendered output will be empty", chartDocumentationInfo.ChartDirectory)
 	}
 
