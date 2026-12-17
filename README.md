@@ -1,10 +1,15 @@
 helm-docs
 =========
-[![Go Report Card](https://goreportcard.com/badge/github.com/norwoodj/helm-docs)](https://goreportcard.com/report/github.com/norwoodj/helm-docs)
 
-The helm-docs tool auto-generates documentation from helm charts into markdown files. The resulting
-files contain metadata about their respective chart and a table with each of the chart's values, their defaults, and an
-optional description parsed from comments.
+[![Latest release](https://img.shields.io/github/v/release/norwoodj/helm-docs?logo=github)](https://github.com/norwoodj/helm-docs/releases/latest)
+[![Homebrew formula version](https://img.shields.io/homebrew/v/helm-docs?label=Homebrew&logo=homebrew)](https://formulae.brew.sh/formula/helm-docs)
+[![Build and tests](https://img.shields.io/github/actions/workflow/status/norwoodj/helm-docs/build.yml?branch=master&event=push&logo=githubactions&logoColor=white)](https://github.com/norwoodj/helm-docs/actions/workflows/build.yml?query=branch%3Amaster+event%3Apush)
+[![Go version for upstream master](https://img.shields.io/github/go-mod/go-version/norwoodj/helm-docs/master?label=Go%20%28master%29&logo=go&logoColor=white)](https://github.com/norwoodj/helm-docs/blob/master/go.mod)
+
+helm-docs generates a Markdown README for each Helm chart. It includes chart metadata and a table of values,
+their defaults, and descriptions from comments in `values.yaml`.
+
+[Installation](#installation) · [Usage](#usage) · [Templates](#markdown-rendering) · [Documenting values](#valuesyaml-metadata) · [Examples](./example-charts)
 
 The markdown generation is entirely [gotemplate](https://golang.org/pkg/text/template) driven. The tool parses metadata
 from charts and generates a number of sub-templates that can be referenced in a template file (by default `README.md.gotmpl`).
