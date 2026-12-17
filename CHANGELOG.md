@@ -16,6 +16,7 @@
 ### Docs
 
 - Document `@section` grouping and `-s file -r file` ordering in `README.md`, and clarify that `-x` writes README files when validation passes (use `-d` for a read-only check) and that `-y` exempts only the exact path (not child keys), matching both nested paths and top-level keys containing dots ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Add the `helm-docs` Agent Skill at [`skills/helm-docs/SKILL.md`](skills/helm-docs/SKILL.md) to guide AI coding agents on `values.yaml` annotations, `README.md.gotmpl` templates, strict-mode caveats, and CLI usage ([#390](https://github.com/norwoodj/helm-docs/issues/390), @spencercjh).
 
 ## 1.16.0 (2026-12-16)
 
