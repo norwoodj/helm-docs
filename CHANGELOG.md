@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Release and maintenance
+
+- Deprecate `norwoodj/homebrew-tap` in favor of the official `homebrew-core` formula: install with `brew install helm-docs`, document the migration for existing tap users, and remove the tap formula generator and its build and release workflow steps ([#389](https://github.com/norwoodj/helm-docs/issues/389), [#419](https://github.com/norwoodj/helm-docs/pull/419), @Spinach5).
+
 ## 1.16.1 (2026-12-17)
 
 Release: [`v1.16.1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.16.1) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.16.0...v1.16.1)

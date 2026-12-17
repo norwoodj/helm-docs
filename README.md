@@ -61,10 +61,10 @@ like `statefulset.image.tag` are documented even without a description comment. 
 the final table will be described in detail later in this document.
 
 ## Installation
-helm-docs can be installed using [homebrew](https://brew.sh/):
+helm-docs can be installed using [Homebrew](https://brew.sh/):
 
 ```bash
-brew install norwoodj/tap/helm-docs
+brew install helm-docs
 ```
 
 or [scoop](https://scoop.sh):
@@ -81,6 +81,18 @@ mise use -g helm-docs@latest
 
 This will download and install the [latest release](https://github.com/norwoodj/helm-docs/releases/latest)
 of the tool.
+
+If you previously installed helm-docs from the `norwoodj/tap` tap, switch to the official formula:
+
+```bash
+brew uninstall helm-docs
+brew untap norwoodj/tap
+brew install helm-docs
+```
+
+The `homebrew-core` formula does not provide a Linux ARMv6 bottle. On that platform, install
+from the [GitHub release archives](https://github.com/norwoodj/helm-docs/releases/latest)
+(`.tar.gz`, `.deb`, `.rpm`) or the Docker image (`linux/arm/v6`).
 
 To build from source in this repository:
 

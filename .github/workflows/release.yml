@@ -143,22 +143,3 @@ jobs:
           arm64v7 arm v7
           PLATFORMS
           done
-
-      - name: Update the Homebrew formula
-        if: ${{ !env.ACT }}
-        env:
-          GH_TOKEN: ${{ secrets.NORWOODJ_ORG_TOKEN }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          if [[ -z "${GH_TOKEN:-}" ]] || [[ "$(gh api repos/norwoodj/homebrew-tap --jq '.permissions.push' 2>/dev/null || true)" != "true" ]]; then
-            echo "::warning::NORWOODJ_ORG_TOKEN is missing, expired, or lacks push access to norwoodj/homebrew-tap; skipping Homebrew formula update for ${RELEASE_TAG}."
-            exit 0
-          fi
-          formula=$(python3 scripts/generate-homebrew-formula dist)
-          endpoint=repos/norwoodj/homebrew-tap/contents/Formula/helm-docs.rb
-          sha=$(gh api "$endpoint" --jq .sha)
-          gh api --method PUT "$endpoint" \
-            -f message="Brew formula update for helm-docs version ${RELEASE_TAG}" \
-            -f sha="$sha" \
-            -f content="$(printf '%s\n' "$formula" | base64 -w0)" \
-            --silent

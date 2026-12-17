@@ -115,11 +115,5 @@ jobs:
             ' "$file.sbom.json"
           done
 
-      - name: Check Homebrew formula
-        run: |
-          mkdir -p dist/homebrew/Formula
-          python3 scripts/generate-homebrew-formula dist > dist/homebrew/Formula/helm-docs.rb
-          ruby -c dist/homebrew/Formula/helm-docs.rb
-
       - name: Verify chart diffs
         run: ./scripts/check-example-charts-diff
