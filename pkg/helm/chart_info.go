@@ -15,15 +15,16 @@ import (
 )
 
 var (
-	valuesDescriptionRegex   = regexp.MustCompile(`^\s*#\s*(.*)\s+--\s*(.*)$`)
 	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
 	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
-	defaultValueRegex        = regexp.MustCompile(`^\s*# @default -- (.*)$`)
+	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--\s+(\S.*)$`)
 	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
-	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(.*)$`)
-	sectionRegex             = regexp.MustCompile(`^\s*# @section -- (.*)$`)
-	extraRegex               = regexp.MustCompile(`^\s*# @extra -- (.*)$`)
+	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
+	sectionRegex             = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
+	extraRegex               = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
 	extraContinuationRegex   = regexp.MustCompile(`^\s*# ?(.*)$`)
+	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|section|notationType)\b`)
+	malformedExtraTagRegex   = regexp.MustCompile(`^\s*#\s+@extra\b`)
 )
 
 type ChartMetaMaintainer struct {
@@ -264,6 +265,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 	keyToDescriptions := make(map[string]ChartValueDescription)
 	scanner := bufio.NewScanner(valuesFile)
 	foundValuesComment := false
+	inValueComment := false
+	inRaw := false
 	commentLines := make([]string, 0)
 	currentLineIdx := -1
 	var blockScalar blockScalarTracker
@@ -275,6 +278,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		// Lines inside | or > are part of the value. An indented "# @extra" there
 		// is script text, not a documentation comment.
 		if blockScalar.feed(currentLine) {
+			inValueComment = false
+			inRaw = false
 			continue
 		}
 
@@ -285,6 +290,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 			currentExtra = match[1]
 			currentExtraLine = currentLineIdx + 1
 			extraLines = make([]string, 0)
+			inValueComment = false
+			inRaw = false
 			continue
 		}
 
@@ -300,15 +307,38 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 			}
 			extraLines = make([]string, 0)
 			currentExtra = ""
+			inValueComment = false
+			inRaw = false
+		}
+
+		if inValueComment && rawDescriptionRegex.MatchString(currentLine) {
+			inRaw = true
+		}
+
+		if !inRaw && malformedExtraTagRegex.MatchString(currentLine) {
+			log.Warnf("Malformed @extra annotation line %q; expected '# @extra -- <title>'", strings.TrimSpace(currentLine))
 		}
 
 		// If we've not yet found a values comment with a key name, try and find one on each line
 		if !foundValuesComment {
-			match := valuesDescriptionRegex.FindStringSubmatch(currentLine)
-			if len(match) < 3 || match[1] == "" {
+			if !commentContinuationRegex.MatchString(currentLine) {
+				inValueComment = false
+				inRaw = false
+				continue
+			}
+			if inRaw || defaultValueRegex.MatchString(currentLine) || sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) {
+				continue
+			}
+			key, _, ok := splitValueDescriptionLine(currentLine)
+			if !ok {
+				continue
+			}
+			if key == "" {
+				inValueComment = true
 				continue
 			}
 			foundValuesComment = true
+			inValueComment = true
 			commentLines = append(commentLines, currentLine)
 			continue
 		}
@@ -338,6 +368,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 
 		commentLines = make([]string, 0)
 		foundValuesComment = false
+		inValueComment = false
+		inRaw = false
 	}
 
 	if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
