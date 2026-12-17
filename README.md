@@ -2,6 +2,7 @@ helm-docs
 =========
 
 [![Latest release](https://img.shields.io/github/v/release/norwoodj/helm-docs?logo=github)](https://github.com/norwoodj/helm-docs/releases/latest)
+[![Homebrew formula version](https://img.shields.io/homebrew/v/helm-docs?label=Homebrew&logo=homebrew)](https://formulae.brew.sh/formula/helm-docs)
 [![Build and tests](https://img.shields.io/github/actions/workflow/status/norwoodj/helm-docs/build.yml?branch=master&event=push&logo=githubactions&logoColor=white)](https://github.com/norwoodj/helm-docs/actions/workflows/build.yml?query=branch%3Amaster+event%3Apush)
 [![Go version for upstream master](https://img.shields.io/github/go-mod/go-version/norwoodj/helm-docs/master?label=Go%20%28master%29&logo=go&logoColor=white)](https://github.com/norwoodj/helm-docs/blob/master/go.mod)
 [![License](https://img.shields.io/github/license/norwoodj/helm-docs)](./LICENSE)
