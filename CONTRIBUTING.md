@@ -116,13 +116,9 @@ target skips SBOM generation.
 
 ### Homebrew formula
 
-After GoReleaser publishes a tagged release, the release workflow generates
-`Formula/helm-docs.rb` from `dist/metadata.json` and `dist/checksums.txt` and
-updates it in `norwoodj/homebrew-tap`. The formula lets existing installations
-continue to use `brew upgrade` and includes the Linux ARMv6 archive.
-
-To inspect the formula after a snapshot build, run:
-
-```bash
-python3 scripts/generate-homebrew-formula dist
-```
+Homebrew packaging lives in the official
+[`homebrew-core` formula](https://github.com/Homebrew/homebrew-core/blob/HEAD/Formula/h/helm-docs.rb).
+Releases do not update a formula in a personal tap; `homebrew-core` bumps the formula
+automatically after a release is published. Linux ARMv6 is not covered by the
+`homebrew-core` formula, so users on that platform should use the release archives or the
+Docker image.
