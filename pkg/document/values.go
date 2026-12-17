@@ -204,7 +204,14 @@ func createValueRow(
 	if defaultValue == "" && autoDefaultValue == "" && notationType != "" {
 		// We want to render custom styles for custom NotationType
 		// So, output a raw default value for this and let the template handle it
-		defaultValue = fmt.Sprintf("%s", value)
+		switch v := value.(type) {
+		case []byte:
+			defaultValue = string(v)
+		case string:
+			defaultValue = v
+		default:
+			defaultValue = fmt.Sprint(v)
+		}
 	}
 
 	section := description.Section
@@ -481,6 +488,14 @@ func createValueRowsFromField(
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
 			return []valueRow{leafValueRow}, err
 		case floatTag:
+			if autoDescription.NotationType == yamlType {
+				marshaled, err := yaml.Marshal(value)
+				if err != nil {
+					return nil, err
+				}
+				leafValueRow, err := createValueRow(prefix, []byte(strings.TrimSuffix(string(marshaled), "\n")), description, autoDescription, key.Column, key.Line)
+				return []valueRow{leafValueRow}, err
+			}
 			var decodedValue float64
 			err := value.Decode(&decodedValue)
 			if err != nil {
