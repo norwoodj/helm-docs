@@ -7,7 +7,7 @@ import (
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	. "github.com/norwoodj/helm-docs/pkg/document"
 )

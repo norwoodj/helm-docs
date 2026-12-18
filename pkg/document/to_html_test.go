@@ -38,4 +38,6 @@ func TestToHTML_ValueDescription(t *testing.T) {
 	f("**Preview** with --dry-run", "<p><strong>Preview</strong> with --dry-run</p>")
 	f("**Preview** with `--dry-run`", "<p><strong>Preview</strong> with <code>--dry-run</code></p>")
 	f("a --- b", "<p>a --- b</p>")
+	f(`[site](https://example.org/?"s"(b)h)`, `<p><a href="https://example.org/?&quot;s&quot;(b)h" target="_blank">site</a></p>`)
+	f("- item\n> quote", "<ul>\n<li>item</li>\n</ul>\n\n<blockquote>\n<p>quote</p>\n</blockquote>")
 }

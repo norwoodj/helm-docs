@@ -3,16 +3,60 @@ name: Build
 on:
   push:
     branches:
-      - "*"
-    tags-ignore:
-      - "*"
+      - master
   pull_request:
     types: [opened, reopened, synchronize]
 
+permissions:
+  contents: read
+
 jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check Go module files
+        run: go mod tidy -diff
+
+      - name: Test with the race detector
+        run: go test -race ./...
+
+      - name: Check for reachable vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      - name: Lint Go code
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+
+      - name: Lint workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+      - name: Audit workflows
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: v1.33.1
+          inputs: .github/workflows
+          advanced-security: false
+          online-audits: false
+
   build:
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -21,22 +65,23 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # This read-only job builds snapshots and never publishes artifacts.
+          cache: true # zizmor: ignore[cache-poisoning]
 
       - name: Run Gosec Security Scanner
-        uses: securego/gosec@master
-        with:
-          args: '-exclude G304 ./...'
+        run: make gosec
 
       - name: Check GoReleaser configuration
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -44,17 +89,31 @@ jobs:
           version: v2.20.3
           args: check
 
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.3
           args: release --snapshot --skip=sign
 
-      - name: Check Homebrew formula
+      - name: Check release SBOMs
+        working-directory: dist
         run: |
-          mkdir -p dist/homebrew/Formula
-          python3 scripts/generate-homebrew-formula dist > dist/homebrew/Formula/helm-docs.rb
-          ruby -c dist/homebrew/Formula/helm-docs.rb
+          for file in *.tar.gz *.deb *.rpm; do
+            checksum=$(sha256sum "$file")
+            grep -Fx "$checksum" checksums.txt
+            grep -Fx "$(sha256sum "$file.sbom.json")" checksums.txt
+            jq -e --arg file "$file" --arg digest "${checksum%% *}" '
+              .spdxVersion == "SPDX-2.3" and .name == $file and
+              (.packages | length > 1) and
+              any(.packages[]; .name == $file and
+                any(.checksums[]; .algorithm == "SHA256" and .checksumValue == $digest))
+            ' "$file.sbom.json"
+          done
 
       - name: Verify chart diffs
         run: ./scripts/check-example-charts-diff

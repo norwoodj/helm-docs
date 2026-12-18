@@ -7,18 +7,20 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to publish (e.g. v1.15.0)"
+        description: "Existing release tag (must match the workflow ref, e.g. --ref v1.15.0)"
         required: true
         type: string
-
-permissions:
-  contents: write
-  packages: write
 
 jobs:
   release:
     name: Release
-    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -39,16 +41,34 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # GitHub attests the triggering ref and SHA, even when checkout uses a different ref.
+      - name: Verify release source
+        if: ${{ !env.ACT }}
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Run the workflow on tag $RELEASE_TAG and check that the tag still points to $GITHUB_SHA."
+            exit 1
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+
+      - name: Install Syft
+        if: ${{ !env.ACT }}
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
 
       - name: Log in to Docker Hub
         if: ${{ !env.ACT }}
@@ -68,7 +88,7 @@ jobs:
       - name: Import GPG key
         if: ${{ !env.ACT }}
         id: import_gpg
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
         with:
           gpg_private_key: ${{ secrets.SIGNING_KEY }}
 
@@ -78,9 +98,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
         with:
           version: v2.20.3
           args: release
+
+      - name: Collect provenance subjects
+        if: ${{ !env.ACT }}
+        working-directory: dist
+        run: |
+          sha256sum --check --strict checksums.txt
+          # Include the signed manifest and its detached signature without modifying either.
+          {
+            cat checksums.txt
+            sha256sum checksums.txt checksums.txt.sig
+          } > "$RUNNER_TEMP/release-subjects.txt"
+
+      - name: Attest build provenance for release files
+        if: ${{ !env.ACT }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/release-subjects.txt
 
       - name: Publish architecture-specific Docker tags
         if: ${{ !env.ACT }}
@@ -105,22 +143,3 @@ jobs:
           arm64v7 arm v7
           PLATFORMS
           done
-
-      - name: Update the Homebrew formula
-        if: ${{ !env.ACT }}
-        env:
-          GH_TOKEN: ${{ secrets.NORWOODJ_ORG_TOKEN }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          if [[ -z "${GH_TOKEN:-}" ]] || [[ "$(gh api repos/norwoodj/homebrew-tap --jq '.permissions.push' 2>/dev/null || true)" != "true" ]]; then
-            echo "::warning::NORWOODJ_ORG_TOKEN is missing, expired, or lacks push access to norwoodj/homebrew-tap; skipping Homebrew formula update for ${RELEASE_TAG}."
-            exit 0
-          fi
-          formula=$(python3 scripts/generate-homebrew-formula dist)
-          endpoint=repos/norwoodj/homebrew-tap/contents/Formula/helm-docs.rb
-          sha=$(gh api "$endpoint" --jq .sha)
-          gh api --method PUT "$endpoint" \
-            -f message="Brew formula update for helm-docs version ${RELEASE_TAG}" \
-            -f sha="$sha" \
-            -f content="$(printf '%s\n' "$formula" | base64 -w0)" \
-            --silent

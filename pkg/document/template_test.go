@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"text/template"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
-	"github.com/norwoodj/helm-docs/pkg/util"
+	log "github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -91,25 +91,68 @@ func TestInclude_RecursionLimit(t *testing.T) {
 	assert.Less(t, len(err.Error()), 1000)
 }
 
-func TestValuesTable_WithExampleColumn(t *testing.T) {
-	tmpl := template.New("test").Funcs(util.FuncMap())
-	_, err := tmpl.Parse(getValuesTableTemplates())
-	require.NoError(t, err)
-
-	data := chartTemplateData{
-		HasExampleColumn: true,
-		Values: []valueRow{
-			{Key: "bar", Type: "int", Default: "1", Description: "bar", Example: "e.g. 1"},
-		},
-		Sections: sections{},
-	}
+func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shared.gotmpl"), []byte(`{{ define "chart.header" }}Header{{ end }}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "local.gotmpl"), []byte(`{{ define "chart.description" }}Desc{{ end }}`), 0o600))
 
 	var buf bytes.Buffer
-	err = tmpl.ExecuteTemplate(&buf, "chart.valuesTable", data)
-	require.NoError(t, err)
-	out := buf.String()
+	prevOut := log.StandardLogger().Out
+	prevLevel := log.GetLevel()
+	log.SetOutput(&buf)
+	log.SetLevel(log.WarnLevel)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetLevel(prevLevel)
+	})
 
-	assert.Contains(t, out, "| Example |")
-	assert.Contains(t, out, "e.g. 1")
-	assert.Contains(t, out, "| Key | Type | Default | Description | Example |")
+	info := helm.ChartDocumentationInfo{ChartDirectory: dir}
+	tpl, err := newChartDocumentationTemplate(info, dir, []string{"shared.gotmpl", "local.gotmpl"}, "flat-square")
+	require.NoError(t, err)
+	assert.Contains(t, buf.String(), "have no document body")
+
+	var out strings.Builder
+	require.NoError(t, tpl.Execute(&out, chartTemplateData{ChartDocumentationInfo: info}))
+	assert.Empty(t, out.String())
+
+	buf.Reset()
+	_, err = newChartDocumentationTemplate(info, dir, []string{"shared.gotmpl", "missing.gotmpl"}, "flat-square")
+	require.NoError(t, err)
+	assert.Empty(t, buf.String())
+}
+
+func TestValuesTableExamples(t *testing.T) {
+	viper.Set("values-file", "values.yaml")
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: examples\nversion: 1.0.0\n"), 0o600))
+	const values = `# -- Choose a name
+# @section -- Settings
+# @default -- generated
+# @example   --   a|b
+name: ""
+# other -- Optional
+# @example -- <value>
+other: null
+enabled: true
+`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
+	info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{})
+	require.NoError(t, err)
+	data, err := getChartTemplateData(info, "", nil, true)
+	require.NoError(t, err)
+	tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
+	require.NoError(t, err)
+
+	var out strings.Builder
+	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableMd", data))
+	assert.Contains(t, out.String(), "| Key | Type | Default | Description | Example |")
+	assert.Contains(t, out.String(), `| name | string | generated | Choose a name | a\|b |`)
+	assert.Contains(t, out.String(), "| Optional | <value> |")
+	assert.Contains(t, out.String(), "| enabled | bool | `true` |  |  |")
+
+	out.Reset()
+	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableHtml", data))
+	assert.Contains(t, out.String(), "<th>Example</th>")
+	assert.Contains(t, out.String(), "<td><pre>&lt;value&gt;</pre></td>")
 }
