@@ -306,6 +306,8 @@ can be used as well:
 | chart.valueKeyColumnRenderMd         | This is a hook template if you want to redefine how helm-docs render the key values. |
 | chart.valueTypeColumnRenderMd        | This is a hook template if you want to redefine how helm-docs render the type values. |
 | chart.valueDefaultColumnRenderMd     | This is a hook template if you want to redefine how helm-docs render the default values in `chart.valuesSection` mode. |
+| chart.valueExampleColumnRenderMd     | Renders the Example cell in Markdown tables and escapes pipe characters. |
+| chart.valueExampleColumnRenderHtml   | Renders the Example cell as escaped text inside `<pre>` in HTML tables. |
 | chart.valueDescriptionColumnRenderMd | This is a hook template if you want to redefine how helm-docs render the description values. |
 | chart.valuesTableHtml                | Like `chart.valuesTableMd` but it is rendered as (X)HTML tags to allow further rendering customization, instead of markdown tables format. |
 | chart.valuesSectionHtml              | Like `chart.valuesSectionMd` but uses `chart.valuesTableHtml` |
@@ -479,8 +481,9 @@ The order is important. The first comment line(s) must be the one specifying the
 the description for the field. The `@default` comment must follow.
 
 Add `# @example -- <text>` after a value description to show a sample value or accepted options.
-Use one line per example. If any displayed value has an example, the Markdown and HTML tables
-include an **Example** column. Values without examples have an empty cell.
+Use one line per example. When at least one displayed value has an example, `.HasExampleColumn`
+is true and both Markdown and HTML tables include an **Example** column. Values without examples
+have an empty cell.
 
 ```yaml
 foo:

@@ -139,6 +139,7 @@ enabled: true
 	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
 	info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{})
 	require.NoError(t, err)
+	assert.NotContains(t, info.ChartValuesDescriptions, "@example")
 	data, err := getChartTemplateData(info, "", nil, true)
 	require.NoError(t, err)
 	tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
