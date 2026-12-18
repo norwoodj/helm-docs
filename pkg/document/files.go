@@ -2,6 +2,7 @@ package document
 
 import (
 	"encoding/base64"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -28,7 +29,7 @@ func getFiles(dir string) (files, error) {
 		foundFiles: make(map[string]*fileEntry),
 	}
 
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	err := fs.WalkDir(os.DirFS(dir), ".", func(name string, info fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -37,6 +38,7 @@ func getFiles(dir string) (files, error) {
 			return nil
 		}
 
+		path := filepath.Join(dir, filepath.FromSlash(name))
 		result.foundFiles[path] = &fileEntry{Path: path}
 		return nil
 	})

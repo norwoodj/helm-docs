@@ -1,10 +1,13 @@
 package document
 
 import (
-	"github.com/stretchr/testify/assert"
 	"os"
 	"path"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // As the interface has been kept the same as in Helm, the tests also work here.
@@ -146,4 +149,17 @@ func TestGetFiles(t *testing.T) {
 			t.Errorf("%s: expected file contents, got 0 bytes", filePath)
 		}
 	}
+}
+
+func TestFilesThroughChartSymlink(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config"), []byte("hello"), 0o600))
+	link := filepath.Join(t.TempDir(), "chart")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+
+	files, err := getFiles(link)
+	require.NoError(t, err)
+	assert.Equal(t, "hello", files.Get("config"))
 }

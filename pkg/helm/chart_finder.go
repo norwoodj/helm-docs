@@ -14,30 +14,38 @@ func FindChartDirectories(chartSearchRoot string) ([]string, error) {
 	ignoreContext := util.NewIgnoreContext(ignoreFilename)
 	chartDirs := make([]string, 0)
 
-	err := filepath.Walk(chartSearchRoot, func(path string, info os.FileInfo, err error) error {
+	ignoreRoot, err := filepath.Abs(chartSearchRoot)
+	if err != nil {
+		return nil, err
+	}
+	walkRoot, err := filepath.EvalSymlinks(ignoreRoot)
+	if err != nil {
+		return nil, err
+	}
+	ignoreRoot = ignoreContext.MatchRoot(ignoreRoot, walkRoot)
+
+	err = filepath.Walk(walkRoot, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 
-		absolutePath, _ := filepath.Abs(path)
+		relativePath, err := filepath.Rel(walkRoot, path)
+		if err != nil {
+			return err
+		}
+		ignorePath := filepath.Join(ignoreRoot, relativePath)
 
-		if info.IsDir() && ignoreContext.ShouldIgnore(absolutePath, info) {
+		if info.IsDir() && ignoreContext.ShouldIgnore(ignorePath, info) {
 			log.Debugf("Ignoring directory %s", path)
 			return filepath.SkipDir
 		}
 
 		if filepath.Base(path) == "Chart.yaml" {
-			if ignoreContext.ShouldIgnore(absolutePath, info) {
+			if ignoreContext.ShouldIgnore(ignorePath, info) {
 				log.Debugf("Ignoring chart file %s", path)
 				return nil
 			}
-			relativeChartDir, err := filepath.Rel(chartSearchRoot, filepath.Dir(path))
-
-			if err != nil {
-				return err
-			}
-
-			chartDirs = append(chartDirs, relativeChartDir)
+			chartDirs = append(chartDirs, filepath.Dir(relativePath))
 		}
 
 		return nil
