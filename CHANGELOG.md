@@ -1,3 +1,60 @@
+## Unreleased
+
+### Release and maintenance
+
+- Deprecate `norwoodj/homebrew-tap` in favor of the official `homebrew-core` formula: install with `brew install helm-docs`, document the migration for existing tap users, and remove the tap formula generator and its build and release workflow steps ([#389](https://github.com/norwoodj/helm-docs/issues/389), [#419](https://github.com/norwoodj/helm-docs/pull/419), @Spinach5).
+
+## 1.16.1 (2026-12-17)
+
+Release: [`v1.16.1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.16.1) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.16.0...v1.16.1)
+
+### Upgrade notes
+
+- Check regenerated Markdown if `values.yaml` has extra whitespace around `@default`, `@section`, or `@extra` (now parsed as tags), empty `@default`/`@section`/`@extra`/`@notationType` tags (no longer matched as tags), `@notationType` on scalar values (`int`, `float`, `bool`), `--` on the first line of a value description, or literal `# --` lines inside `@raw` blocks ([#417](https://github.com/norwoodj/helm-docs/pull/417)).
+- helm-docs now logs warnings to stderr without changing the exit status for repeated `# --` lines in a comment block, malformed `@default`, `@section`, `@notationType`, and `@extra` tags, and loaded `--template-files` with no document body (which now render empty output instead of literal `\n`) ([#417](https://github.com/norwoodj/helm-docs/pull/417)).
+
+### Fixes
+
+- Use quote-aware splitting for value description lines so inline flags such as `--debug` stay intact on the first description line while double-quoted legacy key paths containing `--` and escaped quotes still parse as keys ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Accept flexible whitespace (`\s+`) in `@default`, `@section`, and `@extra` tags to match `@notationType`, require non-empty values for all four tags, skip `@default`/`@section`/`@notationType` tags and `@raw` bodies during legacy key scanning, and stop `# --` prefix pre-scanning at `# @raw` so literal `# --` lines stay intact in raw descriptions ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Log warnings for repeated `# --` lines in a comment block and for malformed `@default`, `@section`, `@notationType`, and `@extra` annotations outside `@raw` and `@extra` bodies ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Format scalar defaults (`int`, `float`, `bool`) under `@notationType` directly instead of rendering Go `%!s(...)` strings, and preserve YAML float literals such as `1.0` and `.inf` under `@notationType -- yaml` without leaking attached YAML comments ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Remove five stray literal `\n` suffixes after `{{ end }}` in built-in templates (`chart.version`, `chart.type`, `chart.appVersion`, `chart.homepage`, `chart.kubeVersion`) and warn when loaded `--template-files` have no document body (empty or only named definitions), which now render empty output instead of literal `\n` ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+
+### Docs
+
+- Document `@section` grouping and `-s file -r file` ordering in `README.md`, and clarify that `-x` writes README files when validation passes (use `-d` for a read-only check) and that `-y` exempts only the exact path (not child keys), matching both nested paths and top-level keys containing dots ([#417](https://github.com/norwoodj/helm-docs/pull/417), @spencercjh).
+- Add the `helm-docs` Agent Skill at [`skills/helm-docs/SKILL.md`](skills/helm-docs/SKILL.md) to guide AI coding agents on `values.yaml` annotations, `README.md.gotmpl` templates, strict-mode caveats, and CLI usage ([#390](https://github.com/norwoodj/helm-docs/issues/390), [#418](https://github.com/norwoodj/helm-docs/pull/418), @spencercjh).
+
+## 1.16.0 (2026-12-16)
+
+Release: [`v1.16.0`](https://github.com/norwoodj/helm-docs/releases/tag/v1.16.0) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.15.1...v1.16.0)
+
+### Upgrade notes
+
+- Before upgrading helm-docs, replace repeated leading slashes in `.helmdocsignore` or the file specified by `--ignore-file` with a single slash. For example, change `//charts/skip` to `/charts/skip`. helm-docs now uses Helm v4's ignore rules, so `//charts/skip` no longer excludes that chart. If no other rule excludes the chart, helm-docs overwrites its `README.md` by default and exits with status `0` ([#412](https://github.com/norwoodj/helm-docs/pull/412)).
+- **Breaking change for Go callers.** If your Go code reads or writes `helm.ChartDocumentationInfo.ChartValues` or `document.DependencyValues.ChartValues` using `*yaml.Node`, switch your import from `gopkg.in/yaml.v3` to `go.yaml.in/yaml/v3`. The two packages define distinct Go types ([#411](https://github.com/norwoodj/helm-docs/pull/411)).
+- When using `toYaml` in custom templates or `@notationType -- yaml` in `values.yaml`, check regenerated Markdown. Multiline strings that start with a newline now keep that leading blank line. `toYaml` now quotes literal `<<` keys and values so they survive a `fromYaml` round trip ([#411](https://github.com/norwoodj/helm-docs/pull/411)).
+- For custom templates that call `toHTML`, check regenerated output. Updating `github.com/gomarkdown/markdown` can change how `toHTML` renders links with quotes in the URL, blockquotes after lists, fenced code inside blockquotes, and Markdown inside `<div>` and `<details>` blocks ([#405](https://github.com/norwoodj/helm-docs/pull/405)).
+- `helm-docs --help` and usage messages now show optional values for boolean flags, such as `--dry-run[=true|false]`. Update scripts or tests that parse help text or invalid boolean flag errors. You can still pass `--dry-run` or `-d` on its own, or set `--dry-run=false`. For invalid values such as `--dry-run=bad`, helm-docs now reports `must be true or false` and still exits with status `1` ([#413](https://github.com/norwoodj/helm-docs/pull/413)).
+- Building helm-docs from source now requires Go 1.27.0 or later. `go.mod` sets `toolchain go1.27.5`, and CI and release builds use Go 1.27.5 ([#404](https://github.com/norwoodj/helm-docs/pull/404)).
+
+### Features
+
+- Add extra Markdown sections in `values.yaml` comments with `# @extra -- <title>`. The default template renders them after the values table, sorted by title, and custom templates can include `{{ template "chart.extras" . }}`. Use a unique title for each section in a chart, because duplicate titles return an error. See the [extra-sections example chart](example-charts/extra-sections) ([#299](https://github.com/norwoodj/helm-docs/pull/299), @ramondeklein).
+
+### Fixes and security
+
+- Preserve Markdown hard line breaks made with two or more trailing spaces ([#299](https://github.com/norwoodj/helm-docs/pull/299), @ramondeklein).
+- Update `github.com/gomarkdown/markdown` to fix an `IsSafeURL` panic on short URLs ([GO-2026-6803](https://pkg.go.dev/vuln/GO-2026-6803), [#405](https://github.com/norwoodj/helm-docs/pull/405), @spencercjh).
+
+### Release and maintenance
+
+- Publish an SPDX 2.3 `.sbom.json` file for each release archive, DEB, and RPM. Archive SBOMs list Go modules, and DEB and RPM SBOMs describe package metadata. GitHub build provenance covers all files in `checksums.txt`, including the SBOMs, plus `checksums.txt` and `checksums.txt.sig`. Container images are not covered. Verify downloads with `gh attestation verify` using the steps in [Release files and provenance](CONTRIBUTING.md#release-files-and-provenance) ([#414](https://github.com/norwoodj/helm-docs/pull/414), @spencercjh).
+- Update the container base image to `alpine:3.25` ([#399](https://github.com/norwoodj/helm-docs/pull/399)), update `github.com/alecthomas/chroma/v3` to `v3.1.1` ([#410](https://github.com/norwoodj/helm-docs/pull/410)), and refresh indirect Go dependencies ([#406](https://github.com/norwoodj/helm-docs/pull/406), @spencercjh).
+- Restrict GitHub Actions permissions and pin `gosec` to `v2.30.0` ([#407](https://github.com/norwoodj/helm-docs/pull/407), @spencercjh). Resolve Go lint findings, log warnings if closing a values or output file fails, and run module, race, `govulncheck`, `golangci-lint`, and workflow checks on pull requests ([#409](https://github.com/norwoodj/helm-docs/pull/409), @spencercjh).
+- Update `docker/setup-buildx-action` ([#398](https://github.com/norwoodj/helm-docs/pull/398)) and `crazy-max/ghaction-import-gpg` ([#402](https://github.com/norwoodj/helm-docs/pull/402)). Add a three-day Dependabot cooldown, group GitHub Actions and `golang.org/x/*` updates, and make `scripts/release` stop on errors ([#408](https://github.com/norwoodj/helm-docs/pull/408), @spencercjh).
+
 ## 1.15.1 (2026-12-01)
 
 Release: [`v1.15.1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.15.1) (`233a2ce`) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.15.0...v1.15.1)

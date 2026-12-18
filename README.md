@@ -1,10 +1,15 @@
 helm-docs
 =========
-[![Go Report Card](https://goreportcard.com/badge/github.com/norwoodj/helm-docs)](https://goreportcard.com/report/github.com/norwoodj/helm-docs)
 
-The helm-docs tool auto-generates documentation from helm charts into markdown files. The resulting
-files contain metadata about their respective chart and a table with each of the chart's values, their defaults, and an
-optional description parsed from comments.
+[![Latest release](https://img.shields.io/github/v/release/norwoodj/helm-docs?logo=github)](https://github.com/norwoodj/helm-docs/releases/latest)
+[![Homebrew formula version](https://img.shields.io/homebrew/v/helm-docs?label=Homebrew&logo=homebrew)](https://formulae.brew.sh/formula/helm-docs)
+[![Build and tests](https://img.shields.io/github/actions/workflow/status/norwoodj/helm-docs/build.yml?branch=master&event=push&logo=githubactions&logoColor=white)](https://github.com/norwoodj/helm-docs/actions/workflows/build.yml?query=branch%3Amaster+event%3Apush)
+[![Go version for upstream master](https://img.shields.io/github/go-mod/go-version/norwoodj/helm-docs/master?label=Go%20%28master%29&logo=go&logoColor=white)](https://github.com/norwoodj/helm-docs/blob/master/go.mod)
+
+helm-docs generates a Markdown README for each Helm chart. It includes chart metadata and a table of values,
+their defaults, and descriptions from comments in `values.yaml`.
+
+[Installation](#installation) · [Usage](#usage) · [Templates](#markdown-rendering) · [Documenting values](#valuesyaml-metadata) · [Examples](./example-charts)
 
 The markdown generation is entirely [gotemplate](https://golang.org/pkg/text/template) driven. The tool parses metadata
 from charts and generates a number of sub-templates that can be referenced in a template file (by default `README.md.gotmpl`).
@@ -56,10 +61,10 @@ like `statefulset.image.tag` are documented even without a description comment. 
 the final table will be described in detail later in this document.
 
 ## Installation
-helm-docs can be installed using [homebrew](https://brew.sh/):
+helm-docs can be installed using [Homebrew](https://brew.sh/):
 
 ```bash
-brew install norwoodj/tap/helm-docs
+brew install helm-docs
 ```
 
 or [scoop](https://scoop.sh):
@@ -76,6 +81,18 @@ mise use -g helm-docs@latest
 
 This will download and install the [latest release](https://github.com/norwoodj/helm-docs/releases/latest)
 of the tool.
+
+If you previously installed helm-docs from the `norwoodj/tap` tap, switch to the official formula:
+
+```bash
+brew uninstall helm-docs
+brew untap norwoodj/tap
+brew install helm-docs
+```
+
+The `homebrew-core` formula does not provide a Linux ARMv6 bottle. On that platform, install
+from the [GitHub release archives](https://github.com/norwoodj/helm-docs/releases/latest)
+(`.tar.gz`, `.deb`, `.rpm`) or the Docker image (`linux/arm/v6`).
 
 To build from source in this repository:
 
@@ -267,6 +284,7 @@ can be used as well:
 | chart.typeBadge                      | A badge stating the current type of the chart |
 | chart.appVersion                     | The _appVersion_ field from the chart's `Chart.yaml` file |
 | chart.appVersionBadge                | A badge stating the current appVersion of the chart |
+| chart.extras                         | All extra sections (ordered by title) |
 | chart.homepage                       | The _home_ link from the chart's `Chart.yaml` file, or "" if that field is not set |
 | chart.homepageLine                   | A text line stating the current homepage of the chart |
 | chart.maintainersHeader              | The heading for the chart maintainers section |
@@ -293,7 +311,7 @@ can be used as well:
 | chart.valuesSectionHtml              | Like `chart.valuesSectionMd` but uses `chart.valuesTableHtml` |
 | chart.valueDefaultColumnRenderHtml   | This is a hook template if you want to redefine how helm-docs render the default values in `chart.valuesTableHtml` mode. This is especially useful when combined with (X)HTML tags, so that you can nicely format multiline default values, like YAML/JSON object tree snippet with codeblock syntax highlighter, which is not possible or difficult when using the markdown table format. It can be redefined in your template file. |
 | chart.valueDefaultColumnRender       | Deprecated. Maps to `chart.valueDefaultColumnRenderHtml` |
-| helm-docs.versionFooter              | A footer that contains the version of helm docs being used. |
+| helm-docs.versionFooter              | Use `--skip-footer-version` to link to the project without a version number. `--skip-version-footer` hides the entire default footer and takes precedence. |
 
 The default internal template mentioned above uses many of these and looks like this:
 ```
@@ -313,6 +331,8 @@ The default internal template mentioned above uses many of these and looks like 
 {{ template "chart.requirementsSection" . }}
 
 {{ template "chart.valuesSection" . }}
+
+{{ template "chart.extras" . }}
 
 {{ template "helm-docs.versionFooter" . }}
 
@@ -483,6 +503,46 @@ configMap:
   not real config param: value
 ```
 
+### Sections
+You can group values into separate tables under `### <Section Name>` headings using the `@section -- <Section Name>` tag after the description line:
+
+```yaml
+# -- Ingress class name
+# @section -- Networking
+ingressClass: nginx
+```
+
+Once at least one value declares a section, any remaining un-sectioned values are grouped under `### Other Values`, which is always rendered after all named sections.
+
+Section order is controlled by `-r` / `--sort-sections-order` (`file` by default, or `alphanum`). Because `-r file` preserves first-seen section order after values are sorted by `-s` / `--sort-values-order` (`alphanum` by default), pass `-s file -r file` together to keep named sections in first-seen order and rows in `values.yaml` order within each section (`Other Values` still appears last, and `global`/dependency values remain grouped separately when `-u` is used).
+
+See [here](./example-charts/sections/values.yaml) for an example.
+
+### Extra sections
+You can define extra documentation (rendered after the values) that can contain any markdown. This can be done
+using the `@extra -- <title>` tag. All comment lines after this tag, up to the next non-comment line or the next
+`@extra` tag, are rendered under a heading with the given title. Markdown supports anchors for each title
+(lowercase with hyphens), so you can link to the extra documentation from the value descriptions. This is often
+useful to provide more details and/or examples for a given value.
+
+`@extra` is only recognized on YAML comments. The same text inside a `|` or `>`
+block scalar is part of that value and does not start a section. Each title must be unique;
+a repeated title stops documentation for that chart with an error. Trailing spaces in the
+section body are kept, so a line that ends in two spaces stays a Markdown hard line break.
+
+An `@extra` tag can follow the description of a value (and its `@default`, `@section`, ... tags). It ends the
+description of that value, so put it after all other tags:
+
+```yaml
+# -- Storage class to use. See [Storage](#storage) for details.
+# @default -- the cluster default
+# @extra -- Storage
+# Any markdown, including code blocks and lists.
+storageClass: ""
+```
+
+See [here](./example-charts/extra-sections/README.md) for an example.
+
 ### Advanced table rendering
 Some helm chart `values.yaml` uses complicated structure for the key/value
 pairs. For example, it may uses a multiline string of Go template text instead
@@ -586,6 +646,7 @@ For a more concrete examples on how to do these custom rendering, see [example h
 ## Strict linting
 
 Sometimes you might want to enforce helm-docs to fail when some values are not documented correctly.
+When validation passes, `helm-docs -x` proceeds to write the README files; add `-d` (`--dry-run`) for a read-only check.
 
 By default, this option is turned off:
 
@@ -636,7 +697,7 @@ controller.livenessProbe.httpGet.port
 controller.publishService
 ```
 
-It is also possible to ignore specific errors using the `-y` argument.
+It is also possible to ignore specific errors using the `-y` argument. Note that `-y` exempts only the matching path itself (not its child keys), and because strict-mode paths are joined with `.`, `-y a.b` matches both nested `a.b` and a top-level key literally named `a.b`.
 
 ```shell
 helm-docs -x -y="controller.name" -y="controller.service"  -c  example-charts/helm-3

@@ -20,8 +20,7 @@ test:
 
 .PHONY: gosec
 gosec:
-	@which gosec > /dev/null || go install github.com/securego/gosec/v2/cmd/gosec@latest
-	gosec -exclude G304 ./...
+	go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -exclude G304 ./...
 
 .PHONY: lint
 lint: fmt gosec
@@ -32,7 +31,7 @@ clean:
 
 .PHONY: dist
 dist:
-	goreleaser release --clean --snapshot --skip=sign
+	goreleaser release --clean --snapshot --skip=sign,sbom
 
 .PHONY: help
 help:

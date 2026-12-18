@@ -1,12 +1,14 @@
 package document
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
+	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,4 +88,34 @@ func TestInclude_RecursionLimit(t *testing.T) {
 
 	require.ErrorContains(t, err, "rendering template has a nested reference name: loop")
 	assert.Less(t, len(err.Error()), 1000)
+}
+
+func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shared.gotmpl"), []byte(`{{ define "chart.header" }}Header{{ end }}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "local.gotmpl"), []byte(`{{ define "chart.description" }}Desc{{ end }}`), 0o600))
+
+	var buf bytes.Buffer
+	prevOut := log.StandardLogger().Out
+	prevLevel := log.GetLevel()
+	log.SetOutput(&buf)
+	log.SetLevel(log.WarnLevel)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetLevel(prevLevel)
+	})
+
+	info := helm.ChartDocumentationInfo{ChartDirectory: dir}
+	tpl, err := newChartDocumentationTemplate(info, dir, []string{"shared.gotmpl", "local.gotmpl"}, "flat-square")
+	require.NoError(t, err)
+	assert.Contains(t, buf.String(), "have no document body")
+
+	var out strings.Builder
+	require.NoError(t, tpl.Execute(&out, chartTemplateData{ChartDocumentationInfo: info}))
+	assert.Empty(t, out.String())
+
+	buf.Reset()
+	_, err = newChartDocumentationTemplate(info, dir, []string{"shared.gotmpl", "missing.gotmpl"}, "flat-square")
+	require.NoError(t, err)
+	assert.Empty(t, buf.String())
 }

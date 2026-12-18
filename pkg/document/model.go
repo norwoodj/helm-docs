@@ -2,12 +2,13 @@ package document
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
 )
@@ -33,6 +34,7 @@ type chartTemplateData struct {
 	HelmDocsVersion   string
 	Values            []valueRow
 	Sections          sections
+	Extras            []extra
 	Files             files
 	SkipVersionFooter bool
 	SkipFooterVersion bool
@@ -46,6 +48,11 @@ type sections struct {
 type section struct {
 	SectionName  string
 	SectionItems []valueRow
+}
+
+type extra struct {
+	Title    string
+	MarkDown string
 }
 
 func sortValueRowsByOrder(valueRows []valueRow, sortOrder string) {
@@ -171,7 +178,7 @@ func getSectionedValueRows(valueRows []valueRow) sections {
 	return valueRowsSectionSorted
 }
 
-func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion string, dependencyValues []DependencyValues, skipVersionFooter bool, skipFooterVersion bool) (chartTemplateData, error) {
+func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion string, dependencyValues []DependencyValues, skipVersionFooter bool) (chartTemplateData, error) {
 	valuesTableRows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
 	if err != nil {
 		return chartTemplateData{}, err
@@ -222,19 +229,27 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 		return chartTemplateData{}, err
 	}
 
+	var extras []extra
+	for title, markdown := range info.Extras {
+		extras = append(extras, extra{Title: title, MarkDown: markdown})
+	}
+	slices.SortFunc(extras, func(a, b extra) int {
+		return strings.Compare(a.Title, b.Title)
+	})
+
 	return chartTemplateData{
 		ChartDocumentationInfo: info,
 		HelmDocsVersion:        helmDocsVersion,
 		Values:                 valuesTableRows,
+		Extras:                 extras,
 		Sections:               valueRowsSectionSorted,
 		Files:                  files,
 		SkipVersionFooter:      skipVersionFooter,
-		SkipFooterVersion:      skipFooterVersion,
+		SkipFooterVersion:      viper.GetBool("skip-footer-version"),
 	}, nil
 }
 
 func removeRowsWithoutDescription(valuesTableRows []valueRow) []valueRow {
-
 	var valuesTableRowsWithoutDescription []valueRow
 	for i := range valuesTableRows {
 		if valuesTableRows[i].AutoDescription != "" || valuesTableRows[i].Description != "" {
