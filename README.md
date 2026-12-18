@@ -320,6 +320,8 @@ can be used as well:
 | chart.valueKeyColumnRenderMd         | This is a hook template if you want to redefine how helm-docs render the key values. |
 | chart.valueTypeColumnRenderMd        | This is a hook template if you want to redefine how helm-docs render the type values. |
 | chart.valueDefaultColumnRenderMd     | This is a hook template if you want to redefine how helm-docs render the default values in `chart.valuesSection` mode. |
+| chart.valueExampleColumnRenderMd     | Renders the Example cell in Markdown tables and escapes pipe characters. |
+| chart.valueExampleColumnRenderHtml   | Renders the Example cell as escaped text inside `<pre>` in HTML tables. |
 | chart.valueDescriptionColumnRenderMd | This is a hook template if you want to redefine how helm-docs render the description values. |
 | chart.valuesTableHtml                | Like `chart.valuesTableMd` but it is rendered as (X)HTML tags to allow further rendering customization, instead of markdown tables format. |
 | chart.valuesSectionHtml              | Like `chart.valuesSectionMd` but uses `chart.valuesTableHtml` |
@@ -501,6 +503,21 @@ service:
 The order is important. The first comment line(s) must be the one specifying the key or using the auto-detection feature and
 the description for the field. The `@default` comment must follow.
 
+Add `# @example -- <text>` after a value description to show a sample value or accepted options.
+Use one line per example. When at least one displayed value has an example, `.HasExampleColumn`
+is true and both Markdown and HTML tables include an **Example** column. Values without examples
+have an empty cell.
+
+```yaml
+foo:
+  # -- This is bar
+  # @example -- `{"some": "thing", "very": "complex"}`
+  bar: {}
+  # -- This is baz
+  # @example -- Accepted values: `john`, `doe`
+  baz: ""
+```
+
 See [here](./example-charts/custom-template/values.yaml) for an example.
 ### Ignoring values
 In cases you would like to ignore certain values, you can mark it with @ignored tag:
@@ -640,6 +657,7 @@ Some fields here are directly referenced from `values.yaml`:
 - `Type`: the type of the value of the key in `values.yaml`. Can be automatically inferred from YAML structure, or annotated using `# -- (mytype)` where `mytype` can be any string that you refer as the type of the value.
 - `NotationType`: the notation of the type used to render the default value. If `Type` refers to the data type of the value, then `NotationType` refers to **how** this value should be written/rendered by helm-docs. Generally helm-docs only remembers the notation type, but it was the writer's responsibility to make a template tag to render a specific notation type. Annotate the key with `# @notationType -- (mynotation)` where `mynotation` is an identifier to tell the renderer how to write the value.
 - `Default`: this is the default value of the key, found from `values.yaml`. It is either inferred from the YAML structure or defined using `# @default -- my default value` annotation, in case you need to show other example values.
+- `Example`: optional example or accepted values text, defined using `# @example -- <text>`. The "Example" column is only rendered when at least one value has this annotation.
 - `Description`: this is the description of the key/value, taken from the comments found in the `values.yaml` for the referred key.
 - `LineNumber`: this is the line number associated with where the key is declared. You can use this to construct an anchor to the actual `values.yaml` file.
 - `IsDefaultGenerated`: this is `true` if `Default` was generated from the value as a Markdown code span, and `false` if it was set using `@default` or is a raw value of a key with `@notationType`.

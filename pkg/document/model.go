@@ -21,6 +21,7 @@ type valueRow struct {
 	Default            string
 	AutoDescription    string
 	Description        string
+	Example            string
 	Section            string
 	Column             int
 	LineNumber         int
@@ -33,6 +34,7 @@ type chartTemplateData struct {
 	helm.ChartDocumentationInfo
 	HelmDocsVersion   string
 	Values            []valueRow
+	HasExampleColumn  bool
 	Sections          sections
 	Extras            []extra
 	Files             files
@@ -241,6 +243,7 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 		ChartDocumentationInfo: info,
 		HelmDocsVersion:        helmDocsVersion,
 		Values:                 valuesTableRows,
+		HasExampleColumn:       slices.ContainsFunc(valuesTableRows, func(row valueRow) bool { return row.Example != "" }),
 		Extras:                 extras,
 		Sections:               valueRowsSectionSorted,
 		Files:                  files,

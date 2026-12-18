@@ -2,6 +2,7 @@ package document
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -77,6 +78,10 @@ func getTypeName(value interface{}) string {
 	return ""
 }
 
+func (row valueRow) MarkdownExample() string {
+	return markdownTableEscaper.Replace(row.Example)
+}
+
 func parseNilValueType(key string, description helm.ChartValueDescription, autoDescription helm.ChartValueDescription, column int, lineNumber int) valueRow {
 	if len(description.Description) == 0 {
 		description.Description = autoDescription.Description
@@ -111,6 +116,7 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 		Default:            description.Default,
 		AutoDescription:    autoDescription.Description,
 		Description:        description.Description,
+		Example:            cmp.Or(description.Example, autoDescription.Example),
 		Section:            section,
 		Column:             column,
 		LineNumber:         lineNumber,
@@ -267,6 +273,7 @@ func createValueRow(
 		Default:            defaultValue,
 		AutoDescription:    autoDescription.Description,
 		Description:        description.Description,
+		Example:            cmp.Or(description.Example, autoDescription.Example),
 		Section:            section,
 		Column:             column,
 		LineNumber:         lineNumber,

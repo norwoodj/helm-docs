@@ -226,33 +226,36 @@ func getValuesTableTemplates() string {
 	valuesSectionBuilder.WriteString("{{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
 
+	valuesSectionBuilder.WriteString(`{{ define "chart.valueExampleColumnRenderMd" }}{{ .MarkdownExample }}{{ end }}`)
+
+	const header = `| Key | Type | Default | Description |{{ if $.HasExampleColumn }} Example |{{ end }}
+|-----|------|---------|-------------|{{ if $.HasExampleColumn }}---------|{{ end }}
+`
+	const row = `| {{ template "chart.valueKeyColumnRenderMd" . }} | {{ template "chart.valueTypeColumnRenderMd" . }} | {{ template "chart.valueDefaultColumnRenderMd" . }} | {{ template "chart.valueDescriptionColumnRenderMd" . }} |{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
 	valuesSectionBuilder.WriteString(`{{ define "chart.valuesTable" }}`)
 	valuesSectionBuilder.WriteString("{{ if .Sections.Sections }}")
 	valuesSectionBuilder.WriteString("{{ range .Sections.Sections }}")
 	valuesSectionBuilder.WriteString("\n")
 	valuesSectionBuilder.WriteString("\n### {{ .SectionName }}\n")
 	valuesSectionBuilder.WriteString("\n")
-	valuesSectionBuilder.WriteString("| Key | Type | Default | Description |\n")
-	valuesSectionBuilder.WriteString("|-----|------|---------|-------------|\n")
+	valuesSectionBuilder.WriteString(header)
 	valuesSectionBuilder.WriteString("  {{- range .SectionItems }}")
-	valuesSectionBuilder.WriteString("\n" + `| {{ template "chart.valueKeyColumnRenderMd" . }} | {{ template "chart.valueTypeColumnRenderMd" . }} | {{ template "chart.valueDefaultColumnRenderMd" . }} | {{ template "chart.valueDescriptionColumnRenderMd" . }} |`)
+	valuesSectionBuilder.WriteString("\n" + row)
 	valuesSectionBuilder.WriteString("  {{- end }}")
 	valuesSectionBuilder.WriteString("{{- end }}")
 	valuesSectionBuilder.WriteString("{{ if .Sections.DefaultSection.SectionItems}}")
 	valuesSectionBuilder.WriteString("\n")
 	valuesSectionBuilder.WriteString("\n### {{ .Sections.DefaultSection.SectionName }}\n")
 	valuesSectionBuilder.WriteString("\n")
-	valuesSectionBuilder.WriteString("| Key | Type | Default | Description |\n")
-	valuesSectionBuilder.WriteString("|-----|------|---------|-------------|\n")
+	valuesSectionBuilder.WriteString(header)
 	valuesSectionBuilder.WriteString("  {{- range .Sections.DefaultSection.SectionItems }}")
-	valuesSectionBuilder.WriteString("\n" + `| {{ template "chart.valueKeyColumnRenderMd" . }} | {{ template "chart.valueTypeColumnRenderMd" . }} | {{ template "chart.valueDefaultColumnRenderMd" . }} | {{ template "chart.valueDescriptionColumnRenderMd" . }} |`)
+	valuesSectionBuilder.WriteString("\n" + row)
 	valuesSectionBuilder.WriteString("  {{- end }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
 	valuesSectionBuilder.WriteString("{{ else }}")
-	valuesSectionBuilder.WriteString("| Key | Type | Default | Description |\n")
-	valuesSectionBuilder.WriteString("|-----|------|---------|-------------|\n")
+	valuesSectionBuilder.WriteString(header)
 	valuesSectionBuilder.WriteString("  {{- range .Values }}")
-	valuesSectionBuilder.WriteString("\n" + `| {{ template "chart.valueKeyColumnRenderMd" . }} | {{ template "chart.valueTypeColumnRenderMd" . }} | {{ template "chart.valueDefaultColumnRenderMd" . }} | {{ template "chart.valueDescriptionColumnRenderMd" . }} |`)
+	valuesSectionBuilder.WriteString("\n" + row)
 	valuesSectionBuilder.WriteString("  {{- end }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
@@ -306,6 +309,8 @@ func getValuesTableTemplates() string {
 </pre>
 {{ end }}
 
+{{ define "chart.valueExampleColumnRenderHtml" }}{{ with .Example }}<pre>{{ html . }}</pre>{{ end }}{{ end }}
+
 {{ define "chart.valuesTableHtml" }}
 {{ if .Sections.Sections }}
 {{- range .Sections.Sections }}
@@ -316,6 +321,9 @@ func getValuesTableTemplates() string {
 		<th>Type</th>
 		<th>Default</th>
 		<th>Description</th>
+		{{- if $.HasExampleColumn }}
+		<th>Example</th>
+		{{- end }}
 	</thead>
 	<tbody>
 	{{- range .SectionItems }}
@@ -324,6 +332,9 @@ func getValuesTableTemplates() string {
 			<td>{{ template "chart.valueTypeColumnRenderHtml" . }}</td>
 			<td>{{ template "chart.valueDefaultColumnRenderHtml" . }}</td>
 			<td>{{ template "chart.valueDescriptionColumnRenderHtml" . }}</td>
+			{{- if $.HasExampleColumn }}
+			<td>{{ template "chart.valueExampleColumnRenderHtml" . }}</td>
+			{{- end }}
 		</tr>
 	{{- end }}
 	</tbody>
@@ -337,6 +348,9 @@ func getValuesTableTemplates() string {
 		<th>Type</th>
 		<th>Default</th>
 		<th>Description</th>
+		{{- if $.HasExampleColumn }}
+		<th>Example</th>
+		{{- end }}
 	</thead>
 	<tbody>
 	{{- range .Sections.DefaultSection.SectionItems }}
@@ -345,6 +359,9 @@ func getValuesTableTemplates() string {
 		<td>{{ template "chart.valueTypeColumnRenderHtml" . }}</td>
 		<td>{{ template "chart.valueDefaultColumnRenderHtml" . }}</td>
 		<td>{{ template "chart.valueDescriptionColumnRenderHtml" . }}</td>
+		{{- if $.HasExampleColumn }}
+		<td>{{ template "chart.valueExampleColumnRenderHtml" . }}</td>
+		{{- end }}
 	</tr>
 	{{- end }}
 	</tbody>
@@ -357,6 +374,9 @@ func getValuesTableTemplates() string {
 		<th>Type</th>
 		<th>Default</th>
 		<th>Description</th>
+		{{- if $.HasExampleColumn }}
+		<th>Example</th>
+		{{- end }}
 	</thead>
 	<tbody>
 	{{- range .Values }}
@@ -365,6 +385,9 @@ func getValuesTableTemplates() string {
 			<td>{{ template "chart.valueTypeColumnRenderHtml" . }}</td>
 			<td>{{ template "chart.valueDefaultColumnRenderHtml" . }}</td>
 			<td>{{ template "chart.valueDescriptionColumnRenderHtml" . }}</td>
+			{{- if $.HasExampleColumn }}
+			<td>{{ template "chart.valueExampleColumnRenderHtml" . }}</td>
+			{{- end }}
 		</tr>
 	{{- end }}
 	</tbody>

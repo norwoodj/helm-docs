@@ -18,12 +18,13 @@ var (
 	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
 	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
 	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--\s+(\S.*)$`)
+	exampleValueRegex        = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
 	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
 	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
 	sectionRegex             = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
 	extraRegex               = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
 	extraContinuationRegex   = regexp.MustCompile(`^\s*# ?(.*)$`)
-	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|section|notationType)\b`)
+	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
 	malformedExtraTagRegex   = regexp.MustCompile(`^\s*#\s+@extra\b`)
 )
 
@@ -62,6 +63,7 @@ type ChartRequirements struct {
 type ChartValueDescription struct {
 	Description  string
 	Default      string
+	Example      string
 	Section      string
 	ValueType    string
 	NotationType string
@@ -326,7 +328,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 				inRaw = false
 				continue
 			}
-			if inRaw || defaultValueRegex.MatchString(currentLine) || sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) {
+			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
+				sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) {
 				continue
 			}
 			key, _, ok := splitValueDescriptionLine(currentLine)

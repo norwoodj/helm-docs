@@ -65,16 +65,17 @@ extraVolumes:
   - name: cache
 ```
 
-### Metadata tags (`@default`, `@section`, `@extra`)
+### Metadata tags (`@default`, `@example`, `@section`, `@extra`)
 
-The `# @default -- <value>`, `# @section -- <Name>`, and `# @extra -- <Title>` tags accept flexible whitespace around the tag and `--`, and require a non-empty value after `--`. Malformed or empty tags (such as `# @default: foo`, `# @section Networking`, or `# @default --`) log a warning and are not recognized (leaking into `Description` inside a value comment or being ignored standalone).
+The `# @default -- <value>`, `# @example -- <text>`, `# @section -- <Name>`, and `# @extra -- <Title>` tags accept flexible whitespace around the tag and `--`, and require a non-empty value after `--`. Malformed or empty tags (such as `# @default: foo`, `# @section Networking`, or `# @default --`) log a warning and are not recognized (leaking into `Description` inside a value comment or being ignored standalone).
 
 - `# @default -- <value>`: Overrides `Default` (place after the description line). Accepts raw Markdown. Standard Markdown tables render it as written, while the built-in HTML renderer (`chart.valueDefaultColumnRender`) parses backtick-wrapped defaults as JSON and turns non-JSON prose like `` `chart version` `` into `null`; leave prose unquoted.
+- `# @example -- <text>` adds a single-line example after a value description. The Example column appears when at least one displayed value has an example.
 - `# @section -- <Section Name>`: Groups rows under `### <Section Name>` tables. Once any key uses `@section`, un-sectioned values move under `### Other Values`, which is always rendered after all named sections.
 - `# @extra -- <Title>`: Adds a `### <Title>` Markdown section after the values table (rendered alphabetically by title).
   - Titles must be unique per chart; a duplicate title returns an error and skips the chart.
   - `@extra` is ignored inside YAML `|` or `>` block scalars, and two or more trailing spaces in the body are preserved as Markdown hard line breaks.
-  - Place `@extra` after the value's description and all value tags (`@default`, `@section`, `@notationType`, `@raw`). Body collection runs until the next non-comment line or another `# @extra -- <Title>` line.
+  - Place `@extra` after the value's description and all value tags (`@default`, `@example`, `@section`, `@notationType`, `@raw`). Body collection runs until the next non-comment line or another `# @extra -- <Title>` line.
   - A physical blank line ends the extra section and can detach a value's description or leak later comment lines into `Description`; use a bare `#` line for paragraph breaks inside `@extra`.
   - Place standalone `@extra` blocks at the end of `values.yaml` (after the last key). Placing one between keys drops the next key's `# --` description—without a blank line the `# --` line is absorbed into the `@extra` body, and even with a blank line `yaml.v3` attaches the block to the next key's head comment where parsing stops at `@extra`.
 
@@ -109,7 +110,7 @@ storageClass: ""
 
 ### Other tags (`@raw`, `@notationType`, `@ignored`)
 
-- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @section --`, and `# @notationType --` lines are still parsed as metadata tags.
+- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @example --`, `# @section --`, and `# @notationType --` lines are still parsed as metadata tags.
 - `# @notationType -- <type>`: Recognized only in new-style `# --` comments. Overrides `Type` unless `(type)` is specified. Formats scalar values (`int`, `float`, `bool`) directly and preserves YAML float literals (`1.0`, `.inf`) under `yaml` without leaking inline YAML comments. Pair with a matching HTML or custom renderer for multiline defaults.
 - `# @ignored` (or `# @ignore`): Placed directly above a key to exclude it and its subtree from `README.md` and `-x`. Because the parser scans the raw head comment for `@ignore`, avoid writing `@ignore` anywhere in prose above a key you want documented, or the entire key and its subtree will be removed.
 
