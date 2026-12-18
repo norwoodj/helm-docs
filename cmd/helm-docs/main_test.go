@@ -108,21 +108,24 @@ func TestBooleanFlagUsageAndError(t *testing.T) {
 }
 
 func TestVersionFooter(t *testing.T) {
+	t.Setenv("HELM_DOCS_SKIP_VERSION_FOOTER", "")
 	previousVersion := version
 	t.Cleanup(func() { version = previousVersion })
 
 	for _, tc := range []struct {
-		name, buildVersion string
-		flags              []string
-		link               string
+		name, buildVersion   string
+		flags                []string
+		skipFooterVersionEnv string
+		link                 string
 	}{
-		{"default", "1.2.3", nil, "[helm-docs v1.2.3](https://github.com/norwoodj/helm-docs/releases/v1.2.3)"},
-		{"without version", "1.2.3", []string{"--skip-footer-version"}, "[helm-docs](https://github.com/norwoodj/helm-docs)"},
-		{"hidden", "1.2.3", []string{"--skip-version-footer"}, ""},
-		{"unversioned build", "", []string{"--skip-footer-version"}, "[helm-docs](https://github.com/norwoodj/helm-docs)"},
-		{"hidden takes priority", "1.2.3", []string{"--skip-version-footer", "--skip-footer-version"}, ""},
+		{"default", "1.2.3", nil, "", "[helm-docs v1.2.3](https://github.com/norwoodj/helm-docs/releases/v1.2.3)"},
+		{"without version", "1.2.3", []string{"--skip-footer-version"}, "", "[helm-docs](https://github.com/norwoodj/helm-docs)"},
+		{"hidden", "1.2.3", []string{"--skip-version-footer"}, "", ""},
+		{"unversioned build", "", nil, "true", "[helm-docs](https://github.com/norwoodj/helm-docs)"},
+		{"hidden takes priority", "1.2.3", []string{"--skip-version-footer", "--skip-footer-version"}, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HELM_DOCS_SKIP_FOOTER_VERSION", tc.skipFooterVersionEnv)
 			version = tc.buildVersion
 			t.Cleanup(viper.Reset)
 			root := t.TempDir()
