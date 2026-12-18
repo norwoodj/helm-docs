@@ -32,6 +32,9 @@ const (
 	timestampTag = "!!timestamp"
 )
 
+// Consume pairs of backslashes first so only unescaped pipes get a backslash.
+var markdownTableEscaper = strings.NewReplacer(`\\`, `\\`, `\|`, `\|`, "|", `\|`)
+
 func formatNextListKeyPrefix(prefix string, index int) string {
 	return fmt.Sprintf("%s[%d]", prefix, index)
 }
@@ -72,6 +75,10 @@ func getTypeName(value interface{}) string {
 	}
 
 	return ""
+}
+
+func (row valueRow) MarkdownExample() string {
+	return markdownTableEscaper.Replace(row.Example)
 }
 
 func parseNilValueType(key string, description helm.ChartValueDescription, autoDescription helm.ChartValueDescription, column int, lineNumber int) valueRow {

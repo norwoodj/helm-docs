@@ -226,7 +226,7 @@ func getValuesTableTemplates() string {
 	valuesSectionBuilder.WriteString("{{ if .Description }}{{ .Description }}{{ else }}{{ .AutoDescription }}{{ end }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
 
-	valuesSectionBuilder.WriteString(`{{ define "chart.valueExampleColumnRenderMd" }}{{ .Example | replace "|" "\\|" }}{{ end }}`)
+	valuesSectionBuilder.WriteString(`{{ define "chart.valueExampleColumnRenderMd" }}{{ .MarkdownExample }}{{ end }}`)
 
 	const header = `| Key | Type | Default | Description |{{ if $.HasExampleColumn }} Example |{{ end }}
 |-----|------|---------|-------------|{{ if $.HasExampleColumn }}---------|{{ end }}

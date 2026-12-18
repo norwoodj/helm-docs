@@ -129,7 +129,7 @@ func TestValuesTableExamples(t *testing.T) {
 	const values = `# -- Choose a name
 # @section -- Settings
 # @default -- generated
-# @example   --   a|b
+# @example   --   a|b \| c
 name: ""
 # other -- Optional
 # @example -- <value>
@@ -148,7 +148,7 @@ enabled: true
 	var out strings.Builder
 	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableMd", data))
 	assert.Contains(t, out.String(), "| Key | Type | Default | Description | Example |")
-	assert.Contains(t, out.String(), `| name | string | generated | Choose a name | a\|b |`)
+	assert.Contains(t, out.String(), `| name | string | generated | Choose a name | a\|b \| c |`)
 	assert.Contains(t, out.String(), "| Optional | <value> |")
 	assert.Contains(t, out.String(), "| enabled | bool | `true` |  |  |")
 
