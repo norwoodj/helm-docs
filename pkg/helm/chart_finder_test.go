@@ -4,6 +4,7 @@ package helm
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -14,38 +15,33 @@ import (
 
 func TestFindChartDirectoriesSymlinkedRoot(t *testing.T) {
 	tmp := t.TempDir()
-	chartDir := filepath.Join(tmp, "real", "mychart")
-	require.NoError(t, os.MkdirAll(chartDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(chartDir, "Chart.yaml"), []byte("apiVersion: v2\nname: mychart\nversion: 0.1.0\n"), 0o644))
-
-	link := filepath.Join(tmp, "link")
-	if err := os.Symlink(filepath.Join(tmp, "real"), link); err != nil {
-		t.Skipf("symlinks not supported: %v", err)
-	}
-
-	dirs, err := FindChartDirectories(link)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"mychart"}, dirs)
-}
-
-func TestFindChartDirectoriesSymlinkedParentKeepsIgnoreRules(t *testing.T) {
-	tmp := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(tmp, ".git"), 0o755))
+	repo := filepath.Join(tmp, "repo")
+	require.NoError(t, exec.Command("git", "init", "-q", repo).Run())
 	for _, name := range []string{"keep", "skip"} {
-		dir := filepath.Join(tmp, "real", "charts", name)
+		dir := filepath.Join(repo, "real", "charts", name)
 		require.NoError(t, os.MkdirAll(dir, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte("apiVersion: v2\nname: "+name+"\nversion: 0.1.0\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), nil, 0o644))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(tmp, ".helmdocsignore"), []byte("alias/charts/skip\n"), 0o644))
-	if err := os.Symlink(filepath.Join(tmp, "real"), filepath.Join(tmp, "alias")); err != nil {
+	require.NoError(t, os.WriteFile(filepath.Join(repo, ".helmdocsignore"), []byte("alias/charts/skip\nreal/charts/keep\n"), 0o644))
+	if err := os.Symlink(filepath.Join(repo, "real"), filepath.Join(repo, "alias")); err != nil {
 		t.Skipf("symlinks not supported: %v", err)
 	}
 
-	t.Chdir(tmp)
+	t.Chdir(repo)
 	viper.Set("ignore-file", ".helmdocsignore")
-	t.Cleanup(func() { viper.Set("ignore-file", "") })
+	t.Cleanup(viper.Reset)
 
-	dirs, err := FindChartDirectories(filepath.Join(tmp, "alias", "charts"))
+	dirs, err := FindChartDirectories("alias")
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join("charts", "keep")}, dirs)
+
+	dirs, err = FindChartDirectories(filepath.Join("alias", "charts"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"keep"}, dirs)
+
+	external := filepath.Join(tmp, "external")
+	require.NoError(t, os.Symlink(repo, external))
+	dirs, err = FindChartDirectories(external)
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join("real", "charts", "skip")}, dirs)
 }

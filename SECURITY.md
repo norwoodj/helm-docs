@@ -14,9 +14,6 @@ Instead, please report them in the [private vulnerability reporting](https://git
 If you prefer to submit without logging in, send email to [norwood.john.m@gmail.com](mailto:norwood.john.m@gmail.com) or
 [nepo26.hn@gmail.com](mailto:nepo26.hn@gmail.com).  
 
-[//]: # ( If possible, encrypt your message with our PGP key )
-[//]: # (TODO Create a public PGP key and make it available for anyone that needs it )
-
 You should receive a response within 24 hours. If for some reason you do not, please follow up via email to
 ensure we received your original message.
 

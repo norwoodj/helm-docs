@@ -19,6 +19,12 @@ func render(tpl string) (string, error) {
 	return out.String(), err
 }
 
+func TestYAMLRoundTripPreservesLiteralMergeKey(t *testing.T) {
+	out, err := render(`{{ index (dict "<<" "literal" | toYaml | fromYaml) "<<" }}`)
+	require.NoError(t, err)
+	assert.Equal(t, "literal", out)
+}
+
 func TestHighlight(t *testing.T) {
 	f := func(tpl, expected string) {
 		t.Helper()

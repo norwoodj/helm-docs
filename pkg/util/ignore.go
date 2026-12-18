@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	log "github.com/sirupsen/logrus"
-	"helm.sh/helm/v3/pkg/ignore"
+	"helm.sh/helm/v4/pkg/ignore"
 )
 
 var defaultIgnore = map[string]bool{
@@ -66,6 +66,25 @@ func NewIgnoreContext(ignoreFilename string) IgnoreContext {
 	}
 
 	return IgnoreContext{rules: ignoreRules, relativeDir: gitRepositoryRoot}
+}
+
+// MatchRoot keeps repository-relative aliases in ignore patterns even when
+// the path to the repository itself goes through a symlink.
+func (i IgnoreContext) MatchRoot(root, resolved string) string {
+	if rel, err := filepath.Rel(i.relativeDir, root); err == nil && filepath.IsLocal(rel) {
+		return root
+	}
+	// Git reports the physical repository root. Find its spelling in the
+	// caller's path before falling back to a link directly into a subdirectory.
+	for dir := filepath.Dir(root); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if physical, err := filepath.EvalSymlinks(dir); err == nil && physical == i.relativeDir {
+			rel, err := filepath.Rel(dir, root)
+			if err == nil {
+				return filepath.Join(i.relativeDir, rel)
+			}
+		}
+	}
+	return resolved
 }
 
 func (i IgnoreContext) ShouldIgnore(path string, fi os.FileInfo) bool {
