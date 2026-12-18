@@ -32,6 +32,9 @@ const (
 	timestampTag = "!!timestamp"
 )
 
+// Consume pairs of backslashes first so only unescaped pipes get a backslash.
+var markdownTableEscaper = strings.NewReplacer(`\\`, `\\`, `\|`, `\|`, "|", `\|`)
+
 func formatNextListKeyPrefix(prefix string, index int) string {
 	return fmt.Sprintf("%s[%d]", prefix, index)
 }
@@ -166,7 +169,7 @@ func (row valueRow) MultilineDefault() string {
 		}
 	}
 	if !strings.ContainsAny(value, "\r\n") {
-		return strings.ReplaceAll(value, "|", `\|`)
+		return markdownTableEscaper.Replace(value)
 	}
 
 	value = strings.TrimRight(value, "\r\n")
