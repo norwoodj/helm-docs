@@ -376,6 +376,15 @@ Markdown isn't rendered inside HTML table cells. Use the `toHTML` function to co
 {{ template "chart.valuesSectionHtml" . }}
 ```
 
+### Multi-line defaults in Markdown tables
+
+For renderers that allow inline HTML, add this override to your template to format non-empty
+objects, lists, and multi-line values with `<pre>` and `<br/>` inside a single table cell.
+
+```gotemplate
+{{ define "chart.valueDefaultColumnRenderMd" }}{{ .MultilineDefault }}{{ end }}
+```
+
 ### values.yaml metadata
 This tool can parse descriptions and defaults of values from `values.yaml` files. The defaults are pulled directly from
 the yaml in the file.

@@ -52,6 +52,30 @@ func renderTemplates(t *testing.T, templates map[string]string, templateFiles []
 	return out.String(), err
 }
 
+func TestMultilineDefaultInMarkdownTable(t *testing.T) {
+	root := t.TempDir()
+	const override = `{{ define "chart.valueDefaultColumnRenderMd" }}{{ .MultilineDefault }}{{ end }}
+{{ template "chart.valuesTableMd" . }}`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "README.md.gotmpl"), []byte(override), 0o600))
+	info := helm.ChartDocumentationInfo{ChartDirectory: root}
+	tpl, err := newChartDocumentationTemplate(info, root, []string{"README.md.gotmpl"}, "flat-square")
+	require.NoError(t, err)
+	data := chartTemplateData{Values: []valueRow{
+		{Key: "ids", Default: "`[9007199254740993,\"<a|b>\"]`", IsDefaultGenerated: true},
+		{Key: "explicit", Default: "`[1,2]`", AutoDefault: "ignored"},
+		{Key: "config", NotationType: "tpl", Default: "foo:\r\n  {{ .x | quote }}\r\n"},
+		{Key: "pipes", AutoDefault: `a|b \| c \\| d`},
+		{Key: "options", NotationType: "yaml", Default: "key: value\n"},
+	}}
+	var out strings.Builder
+	require.NoError(t, tpl.Execute(&out, data))
+	assert.Contains(t, out.String(), `| <pre lang="json">[<br/>  9007199254740993,<br/>  &#34;&lt;a&#124;b&gt;&#34;<br/>]</pre> |`)
+	assert.Contains(t, out.String(), "| `[1,2]` |")
+	assert.Contains(t, out.String(), `| <pre lang="tpl">config: &#124;<br/>  foo:<br/>    {{ .x &#124; quote }}</pre> |`)
+	assert.Contains(t, out.String(), `| a\|b \| c \\\| d |`)
+	assert.Contains(t, out.String(), `| <pre lang="yaml">key: value</pre> |`)
+}
+
 func TestInclude(t *testing.T) {
 	out, err := renderTemplates(t, map[string]string{
 		"_shared.gotmpl":   `{{ define "shared.major" }}{{ $version := include "chart.version" . | semver }}major={{ $version.Major }}{{ end }}`,

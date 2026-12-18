@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"strings"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
@@ -30,6 +31,9 @@ const (
 	floatTag     = "!!float"
 	timestampTag = "!!timestamp"
 )
+
+// Consume pairs of backslashes first so only unescaped pipes get a backslash.
+var markdownTableEscaper = strings.NewReplacer(`\\`, `\\`, `\|`, `\|`, "|", `\|`)
 
 func formatNextListKeyPrefix(prefix string, index int) string {
 	return fmt.Sprintf("%s[%d]", prefix, index)
@@ -143,6 +147,42 @@ func wrapInCodeSpan(value string) string {
 
 	delimiter := strings.Repeat("`", longestRun+1)
 	return delimiter + value + delimiter
+}
+
+// MultilineDefault renders a default in one Markdown table cell. Only
+// generated code spans contain JSON that is safe to reformat.
+func (row valueRow) MultilineDefault() string {
+	value := row.Default
+	if value == "" {
+		value = row.AutoDefault
+	}
+	notation := row.NotationType
+	if row.IsDefaultGenerated {
+		raw := strings.Trim(value, "`")
+		if strings.HasPrefix(raw, "{") || strings.HasPrefix(raw, "[") {
+			var pretty bytes.Buffer
+			// Indent preserves integer precision and literal escape sequences.
+			if json.Indent(&pretty, []byte(raw), "", "  ") == nil && bytes.ContainsRune(pretty.Bytes(), '\n') {
+				value = pretty.String()
+				notation = "json"
+			}
+		}
+	}
+	if !strings.ContainsAny(value, "\r\n") {
+		return markdownTableEscaper.Replace(value)
+	}
+
+	value = strings.TrimRight(value, "\r\n")
+	value = strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
+	if notation == tplType {
+		value = row.Key + ": |\n  " + strings.ReplaceAll(value, "\n", "\n  ")
+	}
+	open := "<pre>"
+	if notation != "" {
+		open = `<pre lang="` + html.EscapeString(notation) + `">`
+	}
+	cell := open + strings.ReplaceAll(html.EscapeString(value), "\n", "<br/>") + "</pre>"
+	return strings.ReplaceAll(cell, "|", "&#124;")
 }
 
 func getDescriptionFromNode(node *yaml.Node) helm.ChartValueDescription {
