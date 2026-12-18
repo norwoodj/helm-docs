@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"strings"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -48,7 +49,7 @@ func formatNextObjectKeyPrefix(prefix string, key string) string {
 	if prefix != "" {
 		nextPrefix = fmt.Sprintf("%s.%s", prefix, escapedKey)
 	} else {
-		nextPrefix = fmt.Sprintf("%s", escapedKey)
+		nextPrefix = escapedKey
 	}
 
 	return nextPrefix
@@ -145,6 +146,41 @@ func wrapInCodeSpan(value string) string {
 	return delimiter + value + delimiter
 }
 
+// MultilineDefault renders a default in one Markdown table cell. Only
+// generated code spans contain JSON that is safe to reformat.
+func (row valueRow) MultilineDefault() string {
+	value := row.Default
+	if value == "" {
+		value = row.AutoDefault
+	}
+	notation := row.NotationType
+	if row.IsDefaultGenerated {
+		raw := strings.Trim(value, "`")
+		if strings.HasPrefix(raw, "{") || strings.HasPrefix(raw, "[") {
+			var pretty bytes.Buffer
+			// Indent preserves integer precision and literal escape sequences.
+			if json.Indent(&pretty, []byte(raw), "", "  ") == nil && bytes.ContainsRune(pretty.Bytes(), '\n') {
+				value = pretty.String()
+				notation = "json"
+			}
+		}
+	}
+	if !strings.ContainsAny(value, "\r\n") {
+		return strings.ReplaceAll(value, "|", `\|`)
+	}
+
+	value = strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
+	if notation == tplType {
+		value = row.Key + ": |\n  " + strings.ReplaceAll(value, "\n", "\n  ")
+	}
+	open := "<pre>"
+	if notation != "" {
+		open = `<pre lang="` + html.EscapeString(notation) + `">`
+	}
+	cell := open + strings.ReplaceAll(html.EscapeString(value), "\n", "<br/>") + "</pre>"
+	return strings.ReplaceAll(cell, "|", "&#124;")
+}
+
 func getDescriptionFromNode(node *yaml.Node) helm.ChartValueDescription {
 	if node == nil {
 		return helm.ChartValueDescription{}
@@ -204,7 +240,14 @@ func createValueRow(
 	if defaultValue == "" && autoDefaultValue == "" && notationType != "" {
 		// We want to render custom styles for custom NotationType
 		// So, output a raw default value for this and let the template handle it
-		defaultValue = fmt.Sprintf("%s", value)
+		switch v := value.(type) {
+		case []byte:
+			defaultValue = string(v)
+		case string:
+			defaultValue = v
+		default:
+			defaultValue = fmt.Sprint(v)
+		}
 	}
 
 	section := description.Section
@@ -240,7 +283,7 @@ func createValueRowsFromList(
 	// If we encounter an empty list, it should be documented if no parent object or list had a description or if this
 	// list has a description
 	if len(values.Content) == 0 {
-		if !(documentLeafNodes || hasDescription || autoDescription.Description != "") {
+		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -333,7 +376,7 @@ func createValueRowsFromObject(
 
 		// Otherwise, we have a leaf empty object node that should be documented if no object up the recursion chain had
 		// a description or if this object has a description
-		if !(documentLeafNodes || hasDescription || autoDescription.Description != "") {
+		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -424,7 +467,7 @@ func createValueRowsFromField(
 	case yaml.ScalarNode:
 		autoDescription := getDescriptionFromNode(key)
 		description, hasDescription := keysToDescriptions[prefix]
-		if !(documentLeafNodes || hasDescription || autoDescription.Description != "") {
+		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -481,6 +524,20 @@ func createValueRowsFromField(
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
 			return []valueRow{leafValueRow}, err
 		case floatTag:
+			if autoDescription.NotationType == yamlType {
+				// Copy the node without attached comments so yaml.Marshal preserves the
+				// YAML float representation (such as 1.0 or .inf) without leaking comments.
+				nodeCopy := *value
+				nodeCopy.HeadComment = ""
+				nodeCopy.LineComment = ""
+				nodeCopy.FootComment = ""
+				marshaled, err := yaml.Marshal(&nodeCopy)
+				if err != nil {
+					return nil, err
+				}
+				leafValueRow, err := createValueRow(prefix, []byte(strings.TrimRight(string(marshaled), "\n")), description, autoDescription, key.Column, key.Line)
+				return []valueRow{leafValueRow}, err
+			}
 			var decodedValue float64
 			err := value.Decode(&decodedValue)
 			if err != nil {

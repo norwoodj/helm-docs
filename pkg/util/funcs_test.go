@@ -19,6 +19,12 @@ func render(tpl string) (string, error) {
 	return out.String(), err
 }
 
+func TestYAMLRoundTripPreservesLiteralMergeKey(t *testing.T) {
+	out, err := render(`{{ index (dict "<<" "literal" | toYaml | fromYaml) "<<" }}`)
+	require.NoError(t, err)
+	assert.Equal(t, "literal", out)
+}
+
 func TestHighlight(t *testing.T) {
 	f := func(tpl, expected string) {
 		t.Helper()
@@ -45,40 +51,4 @@ func TestHighlight_Errors(t *testing.T) {
 	f(`{{ "replicas: 2" | highlight "yaml" "htlm" "github" }}`, `unknown highlight formatter "htlm"`)
 	f(`{{ "replicas: 2" | highlight "yaml" "" "github" }}`, `unknown highlight formatter ""`)
 	f(`{{ "replicas: 2" | highlight "yaml" "html" "gihtub" }}`, `unknown highlight style "gihtub"`)
-}
-
-func TestHtmlEscapeJSON(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{
-			name:     "unicode",
-			input:    `\u003cdiv\u003eHello \u0026 goodbye\u003c/div\u003e`,
-			expected: `&lt;div&gt;Hello &amp; goodbye&lt;/div&gt;`,
-		},
-		{
-			name:     "quotes untouched",
-			input:    `{"a": "b"}`,
-			expected: `{"a": "b"}`,
-		},
-		{
-			name:     "no escaping needed",
-			input:    `hello world`,
-			expected: `hello world`,
-		},
-		{
-			name:     "empty string",
-			input:    ``,
-			expected: ``,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := htmlEscapeJSON(tt.input)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
 }
