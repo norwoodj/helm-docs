@@ -37,6 +37,7 @@ type chartTemplateData struct {
 	Extras            []extra
 	Files             files
 	SkipVersionFooter bool
+	SkipFooterVersion bool
 }
 
 type sections struct {
@@ -244,6 +245,7 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 		Sections:               valueRowsSectionSorted,
 		Files:                  files,
 		SkipVersionFooter:      skipVersionFooter,
+		SkipFooterVersion:      viper.GetBool("skip-footer-version"),
 	}, nil
 }
 

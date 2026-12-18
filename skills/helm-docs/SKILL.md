@@ -162,6 +162,7 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `--ignore-non-descriptions` | `false` | Omit parent chart values that have no description comment |
 | `-u`, `--document-dependency-values` | `false` | Append local dependency values into the parent chart table |
 | `-i`, `--ignore-file` | `.helmdocsignore` | Ignore file excluding chart directories or `Chart.yaml` files |
+| `--skip-footer-version` | `false` | Keep the project link without the version number unless `--skip-version-footer` hides the footer |
 | `--skip-version-footer` | `false` | Omit the `helm-docs` version footer in the default template |
 | `-x`, `--documentation-strict-mode` | `false` | Skip charts with undocumented legacy-comment values and log a warning |
 | `-y`, `--documentation-strict-ignore-absent` | `service.type,image.repository,image.tag` | Exact paths exempt from `-x` |
