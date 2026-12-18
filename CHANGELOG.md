@@ -1,5 +1,16 @@
 ## Unreleased
 
+### Features
+
+- Add `.MultilineDefault` to optionally render multiline `@notationType` defaults and auto-generated non-empty JSON objects or arrays across multiple lines in a single Markdown table cell when overriding `chart.valueDefaultColumnRenderMd`. This requires a Markdown renderer that supports inline HTML ([#310](https://github.com/norwoodj/helm-docs/pull/310), @adutra).
+- Add a single-line `# @example -- <text>` annotation after a value description in `values.yaml`. Markdown and HTML values tables show the `Example` column only when at least one displayed row has an example ([#298](https://github.com/norwoodj/helm-docs/issues/298), [#313](https://github.com/norwoodj/helm-docs/pull/313), @lewismc).
+- Add a Helm 4 plugin for running `helm chart-docs`. Releases after `v1.16.1` publish a signed plugin archive, and installation verifies the downloaded binary archive's SHA-256 checksum ([#377](https://github.com/norwoodj/helm-docs/issues/377), [#393](https://github.com/norwoodj/helm-docs/pull/393), @AndrewChubatiuk).
+- Add `--skip-footer-version` to keep the project link in the footer without the version number, even when a build has no injected version. `--skip-version-footer` hides the entire default footer and takes precedence ([#252](https://github.com/norwoodj/helm-docs/issues/252), [#395](https://github.com/norwoodj/helm-docs/pull/395), @viftode4).
+
+### Fixes
+
+- Discover charts when the search root or a parent path is a symlink while honoring `.helmdocsignore`, and allow `.Files` (including `.Files.Get`) to read files when the chart directory is a symlink. Nested symlinked directories are not followed ([#286](https://github.com/norwoodj/helm-docs/issues/286), [#394](https://github.com/norwoodj/helm-docs/pull/394), @viftode4).
+
 ### Release and maintenance
 
 - Deprecate `norwoodj/homebrew-tap` in favor of the official `homebrew-core` formula: install with `brew install helm-docs`, document the migration for existing tap users, and remove the tap formula generator and its build and release workflow steps ([#389](https://github.com/norwoodj/helm-docs/issues/389), [#419](https://github.com/norwoodj/helm-docs/pull/419), @Spinach5).
