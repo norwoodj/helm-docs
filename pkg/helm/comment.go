@@ -2,40 +2,119 @@ package helm
 
 import (
 	"strings"
+
+	log "github.com/sirupsen/logrus"
 )
 
 const (
 	PrefixComment = "# --"
 )
 
+// splitValueDescriptionLine splits a value description comment line into its optional
+// legacy key path and description text. It recognizes `# -- <desc>` directly and, for
+// legacy `# <key> -- <desc>` lines, ignores `--` inside double-quoted key segments so
+// keys like `"foo -- bar"` and inline flags like `--debug` in descriptions both parse intact.
+func splitValueDescriptionLine(line string) (string, string, bool) {
+	trimmed := strings.TrimLeft(line, " \t")
+	if !strings.HasPrefix(trimmed, "#") {
+		return "", "", false
+	}
+	afterHash := trimmed[1:]
+	if len(afterHash) == 0 || (afterHash[0] != ' ' && afterHash[0] != '\t') {
+		return "", "", false
+	}
+	rest := strings.TrimLeft(afterHash, " \t")
+	if strings.HasPrefix(rest, "--") {
+		return "", strings.TrimLeft(rest[2:], " \t"), true
+	}
+
+	inQuotes := false
+	for i := 0; i < len(rest); i++ {
+		if inQuotes && rest[i] == '\\' && i+1 < len(rest) {
+			i++
+			continue
+		}
+		if rest[i] == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if inQuotes {
+			continue
+		}
+		if rest[i] == ' ' || rest[i] == '\t' {
+			j := i
+			for j < len(rest) && (rest[j] == ' ' || rest[j] == '\t') {
+				j++
+			}
+			if strings.HasPrefix(rest[j:], "--") {
+				return rest[:i], strings.TrimLeft(rest[j+2:], " \t"), true
+			}
+			i = j - 1
+		}
+	}
+	return "", "", false
+}
+
 func ParseComment(commentLines []string) (string, ChartValueDescription) {
 	var valueKey string
 	var c ChartValueDescription
-	var docStartIdx int
+	docStartIdx := -1
+
+	// An @extra section ends the value documentation. Everything from that
+	// line on belongs to the extra section and must not leak into the value.
+	for i, v := range commentLines {
+		if extraRegex.MatchString(v) {
+			commentLines = commentLines[:i]
+			break
+		}
+	}
+	if len(commentLines) == 0 {
+		return valueKey, c
+	}
 
 	// Work around https://github.com/norwoodj/helm-docs/issues/96 by considering only
-	// the last "group" of comment lines starting with '# --'.
+	// the last "group" of comment lines starting with '# --'. Stop scanning once an
+	// active description enters @raw so literal '# --' lines inside raw bodies stay intact.
 	lastIndex := 0
+	prefixCount := 0
+	sawDescription := false
 	for i, v := range commentLines {
-		if strings.HasPrefix(v, PrefixComment) {
+		if sawDescription && rawDescriptionRegex.MatchString(v) {
+			break
+		}
+		if strings.HasPrefix(strings.TrimLeft(v, " \t"), PrefixComment) {
 			lastIndex = i
+			prefixCount++
+			sawDescription = true
+			continue
+		}
+		if !sawDescription {
+			if key, _, ok := splitValueDescriptionLine(v); ok && key != "" {
+				sawDescription = true
+			}
 		}
 	}
 	if lastIndex > 0 {
+		if prefixCount > 1 {
+			log.Warnf("Multiple '# --' lines found in the same comment block; discarding earlier description lines before %q", strings.TrimSpace(commentLines[lastIndex]))
+		}
 		// If there's a non-zero last index, consider that alone.
 		return ParseComment(commentLines[lastIndex:])
 	}
 
 	for i := range commentLines {
-		match := valuesDescriptionRegex.FindStringSubmatch(commentLines[i])
-		if len(match) < 3 {
+		key, desc, ok := splitValueDescriptionLine(commentLines[i])
+		if !ok {
 			continue
 		}
 
-		valueKey = match[1]
-		c.Description = match[2]
+		valueKey = key
+		c.Description = desc
 		docStartIdx = i
 		break
+	}
+	if docStartIdx < 0 {
+		return "", ChartValueDescription{}
 	}
 
 	valueTypeMatch := valueTypeRegex.FindStringSubmatch(c.Description)
@@ -70,6 +149,12 @@ func ParseComment(commentLines []string) (string, ChartValueDescription) {
 		if len(sectionCommentMatch) > 1 {
 			c.Section = sectionCommentMatch[1]
 			continue
+		}
+
+		if !isRaw {
+			if tagMatch := malformedValueTagRegex.FindStringSubmatch(line); len(tagMatch) > 1 {
+				log.Warnf("Malformed @%s annotation line %q; expected '# @%s -- <value>'", tagMatch[1], strings.TrimSpace(line), tagMatch[1])
+			}
 		}
 
 		commentContinuationMatch := commentContinuationRegex.FindStringSubmatch(line)

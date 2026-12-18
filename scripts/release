@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 
+set -euo pipefail
+
 function main {
     local release_version=${1:-}
+    local previous_version release_date status existing_tag
+    local repo=https://github.com/norwoodj/helm-docs
 
     if [[ -z "${release_version}" ]]; then
         echo "Usage ${0} <release-version>"
@@ -13,10 +17,58 @@ function main {
         exit 1
     fi
 
-    git commit -am "Release ${release_version}" --allow-empty
-    git cliff --tag "${release_version}" -o
-    git commit --amend -a
-    git tag "${release_version}"
+    existing_tag=$(git tag --list "$release_version")
+    if [[ -n "$existing_tag" ]]; then
+        echo "Tag $release_version already exists" >&2
+        exit 1
+    fi
+
+    # Read the previous release from the first version heading, even in a shallow clone.
+    previous_version=$(awk '
+        NR == 1 && $0 != "## Unreleased" { exit }
+        NR > 1 && /^## / {
+            if (notes && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) print "v" $2
+            exit
+        }
+        NR > 1 && !/^#/ && /[^[:space:]]/ { notes = 1 }
+    ' CHANGELOG.md)
+    if [[ -z "$previous_version" ]]; then
+        echo "Expected notes under ## Unreleased followed by a previous release in CHANGELOG.md" >&2
+        exit 1
+    fi
+    # Compare major, minor and patch numerically, including in clones without tags.
+    if ! printf '%s\n' "${previous_version#v}" "${release_version#v}" |
+        LC_ALL=C sort -t. -k1,1n -k2,2n -k3,3n -Cu; then
+        echo "Release version $release_version must be newer than $previous_version" >&2
+        exit 1
+    fi
+
+    release_date=$(date -u +%F)
+    temp_dir=$(mktemp -d .release.XXXXXX)
+    trap 'rm -rf "$temp_dir"' EXIT
+    cp -p CHANGELOG.md "$temp_dir/original"
+    {
+        printf '## Unreleased\n\n## %s (%s)\n\n' "${release_version#v}" "$release_date"
+        echo "Release: [\`$release_version\`]($repo/releases/tag/$release_version) | [Full diff]($repo/compare/$previous_version...$release_version)"
+        tail -n +2 "$temp_dir/original"
+    } > "$temp_dir/CHANGELOG.md"
+    cp -p plugin.yaml "$temp_dir/original-plugin"
+    sed "s/^version: .*/version: ${release_version#v}/" plugin.yaml > "$temp_dir/plugin.yaml"
+    grep -Fxq "version: ${release_version#v}" "$temp_dir/plugin.yaml"
+    mv "$temp_dir/CHANGELOG.md" CHANGELOG.md
+
+    mv "$temp_dir/plugin.yaml" plugin.yaml &&
+        git commit -S -s -m "Release $release_version" -- CHANGELOG.md plugin.yaml || {
+        status=$?
+        mv "$temp_dir/original" CHANGELOG.md
+        mv "$temp_dir/original-plugin" plugin.yaml
+        exit "$status"
+    }
+    git tag "$release_version" || {
+        status=$?
+        echo "Release committed. Resolve the tag error and retry git tag $release_version on this commit." >&2
+        exit "$status"
+    }
 }
 
-main "${@}"
+main "${1:-}"

@@ -23,9 +23,13 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     Write-Host "Downloading $url/$archive"
     Invoke-WebRequest -UseBasicParsing -Uri "$url/$archive" -OutFile (Join-Path $tmp $archive)
-    Invoke-WebRequest -UseBasicParsing -Uri "$url/checksums.txt" -OutFile (Join-Path $tmp "checksums.txt")
+    $checksums = Join-Path $pluginDir "checksums.txt"
+    if (-not (Test-Path -LiteralPath $checksums)) {
+        $checksums = Join-Path $tmp "checksums.txt"
+        Invoke-WebRequest -UseBasicParsing -Uri "$url/checksums.txt" -OutFile $checksums
+    }
 
-    $expected = Get-Content (Join-Path $tmp "checksums.txt") |
+    $expected = Get-Content -LiteralPath $checksums |
         Where-Object { ($_ -split '\s+')[1] -eq $archive } |
         ForEach-Object { ($_ -split '\s+')[0] }
     $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $tmp $archive)).Hash.ToLower()

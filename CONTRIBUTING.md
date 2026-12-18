@@ -75,15 +75,51 @@ see if a release will work as expected.
 act -j release
 ```
 
-### Homebrew formula
+### Release files and provenance
 
-After GoReleaser publishes a tagged release, the release workflow generates
-`Formula/helm-docs.rb` from `dist/metadata.json` and `dist/checksums.txt` and
-updates it in `norwoodj/homebrew-tap`. The formula lets existing installations
-continue to use `brew upgrade` and includes the Linux ARMv6 archive.
+Add release notes under `## Unreleased` at the top of `CHANGELOG.md`.
+Keep the previous release heading below them so the script can build the
+comparison link. From the repository root, run `scripts/release vX.Y.Z`
+with a version newer than the last release. The script dates the notes in
+UTC and leaves an empty `## Unreleased` section. It updates the version in `plugin.yaml`, signs and commits
+`CHANGELOG.md` and `plugin.yaml`, then creates a local tag. Review both before pushing.
 
-To inspect the formula after a snapshot build, run:
+Pushing a release tag starts the release workflow. To publish an existing tag
+manually, set `tag` to its name and use it for both the workflow ref and the
+`tag` input.
 
 ```bash
-python3 scripts/generate-homebrew-formula dist
+gh workflow run release.yml --ref "$tag" -f tag="$tag"
 ```
+
+GitHub records the triggering ref and commit in the build provenance. The
+workflow checks both against the requested tag and checkout before publishing.
+Manual runs use the workflow version at the tag.
+
+Each release archive, DEB and RPM has a matching `.sbom.json` file in SPDX 2.3
+format. Syft lists Go modules in the archive SBOMs and package metadata in the
+DEB and RPM SBOMs. For the Go dependencies of a Linux package, use the archive
+SBOM for the same version and architecture.
+
+GitHub build provenance covers all files listed in `checksums.txt`, including
+the SBOMs, plus `checksums.txt`, its detached GPG signature `checksums.txt.sig`,
+and the Helm plugin archive, provenance file, and public key.
+Container images and GitHub-generated source archives are outside this scope.
+To verify a download, set `file` to its local path and run the following command.
+
+```bash
+gh attestation verify "$file" --repo norwoodj/helm-docs
+```
+
+To reproduce the CI snapshot with SBOMs, install Syft v1.57.2 and run
+`goreleaser release --clean --snapshot --skip=sign`. The local `make dist`
+target skips SBOM generation.
+
+### Homebrew formula
+
+Homebrew packaging lives in the official
+[`homebrew-core` formula](https://github.com/Homebrew/homebrew-core/blob/HEAD/Formula/h/helm-docs.rb).
+Releases do not update a formula in a personal tap; `homebrew-core` bumps the formula
+automatically after a release is published. Linux ARMv6 is not covered by the
+`homebrew-core` formula, so users on that platform should use the release archives or the
+Docker image.

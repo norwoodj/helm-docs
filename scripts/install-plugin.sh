@@ -40,9 +40,14 @@ trap 'rm -rf "${tmp:?}"' EXIT
 
 echo "Downloading ${url}/${archive}"
 download "${url}/${archive}" "${tmp}/${archive}"
-download "${url}/checksums.txt" "${tmp}/checksums.txt"
+checksums="${HELM_PLUGIN_DIR}/checksums.txt"
+if [ ! -f "$checksums" ]; then
+  # Git installations do not include the packaged release manifest.
+  checksums="${tmp}/checksums.txt"
+  download "${url}/checksums.txt" "$checksums"
+fi
 
-expected="$(awk -v f="${archive}" '$2 == f { print $1 }' "${tmp}/checksums.txt")"
+expected="$(awk -v f="${archive}" '$2 == f { print $1 }' "$checksums")"
 if command -v sha256sum >/dev/null 2>&1; then
   actual="$(sha256sum "${tmp}/${archive}" | awk '{ print $1 }')"
 else

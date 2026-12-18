@@ -2,7 +2,6 @@ package document
 
 import (
 	"encoding/base64"
-	"io/ioutil"
 	"os"
 	"path"
 	"path/filepath"
@@ -10,7 +9,7 @@ import (
 
 	"github.com/gobwas/glob"
 	log "github.com/sirupsen/logrus"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 type files struct {
@@ -51,7 +50,7 @@ func getFiles(dir string) (files, error) {
 
 func (f *fileEntry) GetData() []byte {
 	if f.data == nil {
-		data, err := ioutil.ReadFile(f.Path)
+		data, err := os.ReadFile(f.Path)
 		if err != nil {
 			log.Warnf("Error reading file contents for %s: %s", f.Path, err.Error())
 			return []byte{}

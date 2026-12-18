@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,12 +19,17 @@ import (
 //	go test -run=^$ -bench=. ./cmd/helm-docs
 func BenchmarkHelmDocs(b *testing.B) {
 	// Copy testdata to a new temporary directory, to keep the working directory clean.
-	tmp := copyToTempDir(b, os.DirFS(filepath.Join("testdata", "benchmark")))
+	tmp := b.TempDir()
+	if err := os.CopyFS(tmp, os.DirFS(filepath.Join("testdata", "benchmark"))); err != nil {
+		b.Fatal(err)
+	}
 
 	// Bind commandline flags.
 	// NOTE: Flags must be specified even if they use the default value.
 	if err := viper.BindFlagValues(testFlagSet{
 		"chart-search-root":          tmp,
+		"values-file":                "values.yaml",
+		"template-files":             "README.md.gotmpl",
 		"log-level":                  "warn",
 		"ignore-file":                ".helmdocsignore",
 		"output-file":                "README.md",
@@ -87,68 +90,20 @@ func (v *testFlagValue) ValueType() string {
 	return v.typ
 }
 
-// copyToTempDir copies the specified readonly filesystem into a new temporary directory and returns
-// the path to the temporary directory. It fails the benchmark on any error and handles cleanup when
-// the benchmark finishes.
-// TODO make use of B.TempDir instead of implementing directly https://pkg.go.dev/testing#B.TempDir
-func copyToTempDir(b *testing.B, fsys fs.FS) string {
-	// Create the temporary directory.
-	tmp, err := os.MkdirTemp("", "")
+func TestBooleanFlagUsageAndError(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	cmd, err := newHelmDocsCommand(helmDocs)
 	if err != nil {
-		b.Fatal(err)
+		t.Fatal(err)
 	}
 
-	// Register a cleanup function on the benchmark to clean up the temporary directory.
-	b.Cleanup(func() {
-		if err := os.RemoveAll(tmp); err != nil {
-			b.Fatal(err)
-		}
-	})
-
-	// Copy the filesystem to the temporary directory.
-	if err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, _ error) error {
-		// Get the path info (contains permissions, etc.)
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-
-		// Calculate the target path in the temporary directory.
-		targetPath := filepath.Join(tmp, path)
-
-		// If the path is a directory, create it.
-		if d.IsDir() {
-			if err := os.MkdirAll(targetPath, info.Mode()); err != nil {
-				return err
-			}
-			return nil
-		}
-
-		// If the path is a file, open it for reading.
-		readFile, err := fsys.Open(path)
-		if err != nil {
-			return err
-		}
-		defer readFile.Close()
-
-		// Open a new file in the temporary directory for writing.
-		writeFile, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
-		if err != nil {
-			return err
-		}
-		defer writeFile.Close()
-
-		// Copy the file.
-		if _, err := io.Copy(writeFile, readFile); err != nil {
-			return err
-		}
-
-		return nil
-	}); err != nil {
-		b.Fatal(err)
+	if usage := cmd.UsageString(); !strings.Contains(usage, "--dry-run[=true|false]") {
+		t.Errorf("expected usage to show the optional boolean value for --dry-run, got %s", usage)
 	}
-
-	return tmp
+	err = cmd.ParseFlags([]string{"--dry-run=bad"})
+	if err == nil || !strings.Contains(err.Error(), "must be true or false") {
+		t.Errorf("expected --dry-run=bad to report the allowed boolean values, got %v", err)
+	}
 }
 
 func TestSkipsVersionFooter(t *testing.T) {
