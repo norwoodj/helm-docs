@@ -5,3 +5,4 @@ dist
 *.iml
 .vscode/
 vendor/
+/bin

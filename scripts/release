@@ -52,11 +52,16 @@ function main {
         echo "Release: [\`$release_version\`]($repo/releases/tag/$release_version) | [Full diff]($repo/compare/$previous_version...$release_version)"
         tail -n +2 "$temp_dir/original"
     } > "$temp_dir/CHANGELOG.md"
+    cp -p plugin.yaml "$temp_dir/original-plugin"
+    sed "s/^version: .*/version: ${release_version#v}/" plugin.yaml > "$temp_dir/plugin.yaml"
+    grep -Fxq "version: ${release_version#v}" "$temp_dir/plugin.yaml"
     mv "$temp_dir/CHANGELOG.md" CHANGELOG.md
 
-    git commit -S -s -m "Release $release_version" -- CHANGELOG.md || {
+    mv "$temp_dir/plugin.yaml" plugin.yaml &&
+        git commit -S -s -m "Release $release_version" -- CHANGELOG.md plugin.yaml || {
         status=$?
         mv "$temp_dir/original" CHANGELOG.md
+        mv "$temp_dir/original-plugin" plugin.yaml
         exit "$status"
     }
     git tag "$release_version" || {

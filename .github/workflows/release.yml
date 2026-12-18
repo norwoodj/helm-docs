@@ -52,6 +52,16 @@ jobs:
             exit 1
           fi
 
+      - name: Validate Helm plugin version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          plugin_version=$(sed -n 's/^version:[[:space:]]*//p' plugin.yaml | tr -d '"')
+          if [[ "v${plugin_version}" != "${RELEASE_TAG}" ]]; then
+            echo "::error::plugin.yaml version '${plugin_version}' does not match release tag '${RELEASE_TAG}'."
+            exit 1
+          fi
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
@@ -103,6 +113,34 @@ jobs:
           version: v2.20.3
           args: release
 
+      - name: Set up Helm
+        if: ${{ !env.ACT }}
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+
+      - name: Publish Helm plugin
+        if: ${{ !env.ACT }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          plugin_dir=dist/helm-plugin/helm-docs
+          mkdir -p "${plugin_dir}/scripts"
+          cp plugin.yaml "${plugin_dir}/"
+          cp scripts/install-plugin.sh scripts/install-plugin.ps1 "${plugin_dir}/scripts/"
+          cp dist/checksums.txt "$plugin_dir/"
+          archive="chart-docs-${RELEASE_TAG#v}.tgz"
+          keyring=$(mktemp "$RUNNER_TEMP/helm-signing-key.XXXXXX")
+          trap 'rm -f "$keyring"' EXIT
+          gpg --batch --armor --export-secret-keys "$GPG_FINGERPRINT" > "$keyring"
+          gpg --batch --armor --export "$GPG_FINGERPRINT" > dist/chart-docs.asc
+          signer=$(gpg --batch --with-colons --list-keys "$GPG_FINGERPRINT" | awk -F: '$1 == "uid" && !found { print $10; found=1 }')
+          helm plugin package "$plugin_dir" --sign --keyring "$keyring" --key "$signer" -d dist
+          helm plugin verify "dist/$archive" --keyring dist/chart-docs.asc
+          gh release upload "$RELEASE_TAG" "dist/$archive" "dist/$archive.prov" dist/chart-docs.asc --clobber
+
       - name: Collect provenance subjects
         if: ${{ !env.ACT }}
         working-directory: dist
@@ -111,7 +149,7 @@ jobs:
           # Include the signed manifest and its detached signature without modifying either.
           {
             cat checksums.txt
-            sha256sum checksums.txt checksums.txt.sig
+            sha256sum checksums.txt checksums.txt.sig chart-docs.asc chart-docs-*.tgz chart-docs-*.tgz.prov
           } > "$RUNNER_TEMP/release-subjects.txt"
 
       - name: Attest build provenance for release files

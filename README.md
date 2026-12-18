@@ -94,6 +94,20 @@ The `homebrew-core` formula does not provide a Linux ARMv6 bottle. On that platf
 from the [GitHub release archives](https://github.com/norwoodj/helm-docs/releases/latest)
 (`.tar.gz`, `.deb`, `.rpm`) or the Docker image (`linux/arm/v6`).
 
+For Helm 4, choose a release that includes `chart-docs-<version>.tgz`. Set `VERSION` to its
+version without the leading `v`. Verify the public key's build provenance before installation.
+
+```bash
+gh release download "v${VERSION}" -R norwoodj/helm-docs -p chart-docs.asc --clobber
+gh attestation verify chart-docs.asc --repo norwoodj/helm-docs
+helm plugin install "https://github.com/norwoodj/helm-docs/releases/download/v${VERSION}/chart-docs-${VERSION}.tgz" --keyring chart-docs.asc
+helm chart-docs --chart-search-root charts
+```
+
+The install hook downloads the matching binary and checks its SHA-256 digest against the manifest
+in the signed plugin archive. To upgrade, run `helm plugin uninstall chart-docs` and install the
+new archive. Only Git installations support `helm plugin update chart-docs`.
+
 To build from source in this repository:
 
 ```bash

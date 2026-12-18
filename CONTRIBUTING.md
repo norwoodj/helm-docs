@@ -81,8 +81,8 @@ Add release notes under `## Unreleased` at the top of `CHANGELOG.md`.
 Keep the previous release heading below them so the script can build the
 comparison link. From the repository root, run `scripts/release vX.Y.Z`
 with a version newer than the last release. The script dates the notes in
-UTC and leaves an empty `## Unreleased` section. It signs and commits only
-`CHANGELOG.md`, then creates a local tag. Review both before pushing.
+UTC and leaves an empty `## Unreleased` section. It updates the version in `plugin.yaml`, signs and commits
+`CHANGELOG.md` and `plugin.yaml`, then creates a local tag. Review both before pushing.
 
 Pushing a release tag starts the release workflow. To publish an existing tag
 manually, set `tag` to its name and use it for both the workflow ref and the
@@ -102,7 +102,8 @@ DEB and RPM SBOMs. For the Go dependencies of a Linux package, use the archive
 SBOM for the same version and architecture.
 
 GitHub build provenance covers all files listed in `checksums.txt`, including
-the SBOMs, plus `checksums.txt` and its detached GPG signature `checksums.txt.sig`.
+the SBOMs, plus `checksums.txt`, its detached GPG signature `checksums.txt.sig`,
+and the Helm plugin archive, provenance file, and public key.
 Container images and GitHub-generated source archives are outside this scope.
 To verify a download, set `file` to its local path and run the following command.
 
