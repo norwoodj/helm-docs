@@ -169,6 +169,7 @@ func (row valueRow) MultilineDefault() string {
 		return strings.ReplaceAll(value, "|", `\|`)
 	}
 
+	value = strings.TrimRight(value, "\r\n")
 	value = strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n")
 	if notation == tplType {
 		value = row.Key + ": |\n  " + strings.ReplaceAll(value, "\n", "\n  ")

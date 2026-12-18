@@ -63,13 +63,15 @@ func TestMultilineDefaultInMarkdownTable(t *testing.T) {
 	data := chartTemplateData{Values: []valueRow{
 		{Key: "ids", Default: "`[9007199254740993,\"<a|b>\"]`", IsDefaultGenerated: true},
 		{Key: "explicit", Default: "`[1,2]`", AutoDefault: "ignored"},
-		{Key: "config", NotationType: "tpl", Default: "foo:\r\n  {{ .x | quote }}"},
+		{Key: "config", NotationType: "tpl", Default: "foo:\r\n  {{ .x | quote }}\r\n"},
+		{Key: "options", NotationType: "yaml", Default: "key: value\n"},
 	}}
 	var out strings.Builder
 	require.NoError(t, tpl.Execute(&out, data))
 	assert.Contains(t, out.String(), `| <pre lang="json">[<br/>  9007199254740993,<br/>  &#34;&lt;a&#124;b&gt;&#34;<br/>]</pre> |`)
 	assert.Contains(t, out.String(), "| `[1,2]` |")
 	assert.Contains(t, out.String(), `| <pre lang="tpl">config: &#124;<br/>  foo:<br/>    {{ .x &#124; quote }}</pre> |`)
+	assert.Contains(t, out.String(), `| <pre lang="yaml">key: value</pre> |`)
 }
 
 func TestInclude(t *testing.T) {
