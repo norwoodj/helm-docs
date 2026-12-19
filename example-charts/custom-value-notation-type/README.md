@@ -18,10 +18,10 @@ Generic chart for basic Django-based web app
 
 ## Requirements
 
-| Repository | Name | Version |
-|------------|------|---------|
-| file://../../common/v1.0.0 | common | 1.0.0 |
-| file://../../postgis/v0.2.1 | postgis | 0.2.1 |
+| Repository | Name | Version | Condition |
+|------------|------|---------|-----------|
+| file://../../common/v1.0.0 | common | 1.0.0 |  |
+| file://../../postgis/v0.2.1 | postgis | 0.2.1 | postgis.enabled |
 
 # Some Long Description
 

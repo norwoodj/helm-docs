@@ -35,12 +35,12 @@ func initializeCli() {
 	log.SetLevel(logLevel)
 }
 
-func newHelmDocsCommand(run func(cmd *cobra.Command, args []string)) (*cobra.Command, error) {
+func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cobra.Command, error) {
 	command := &cobra.Command{
 		Use:     "helm-docs",
 		Short:   "helm-docs automatically generates markdown documentation for helm charts from requirements and values files",
 		Version: version,
-		Run:     run,
+		RunE:    run,
 	}
 
 	logLevelUsage := fmt.Sprintf("Level of logs that should printed, one of (%s)", strings.Join(possibleLogLevels(), ", "))
