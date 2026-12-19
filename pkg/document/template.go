@@ -438,7 +438,7 @@ func getHelmDocsVersionTemplates() string {
 	return versionSectionBuilder.String()
 }
 
-func getDocumentationTemplate(chartDirectory string, chartSearchRoot string, templateFiles []string) (string, error) {
+func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFiles []string) ([]string, error) {
 	templateFilesForChart := make([]string, 0)
 
 	var templateNotFound bool
@@ -465,29 +465,23 @@ func getDocumentationTemplate(chartDirectory string, chartSearchRoot string, tem
 	}
 
 	log.Debugf("Using template files %s for chart %s", templateFiles, chartDirectory)
-	allTemplateContents := make([]byte, 0)
+	allTemplateContents := make([]string, 0, len(templateFilesForChart))
 	for _, templateFileForChart := range templateFilesForChart {
 		templateContents, err := os.ReadFile(templateFileForChart)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		allTemplateContents = append(allTemplateContents, templateContents...)
+		allTemplateContents = append(allTemplateContents, string(templateContents))
 	}
 
 	if templateNotFound {
-		allTemplateContents = append(allTemplateContents, []byte(defaultDocumentationTemplate)...)
+		allTemplateContents = append(allTemplateContents, defaultDocumentationTemplate)
 	}
 
-	return string(allTemplateContents), nil
+	return allTemplateContents, nil
 }
 
-func getDocumentationTemplates(chartDirectory string, chartSearchRoot string, templateFiles []string, badgeStyle string) ([]string, error) {
-	documentationTemplate, err := getDocumentationTemplate(chartDirectory, chartSearchRoot, templateFiles)
-	if err != nil {
-		log.Errorf("Failed to read documentation template for chart %s: %s", chartDirectory, err)
-		return nil, err
-	}
-
+func builtinTemplates(badgeStyle string) []string {
 	return []string{
 		getNameTemplate(),
 		getHeaderTemplate(),
@@ -504,24 +498,45 @@ func getDocumentationTemplates(chartDirectory string, chartSearchRoot string, te
 		getMaintainersTemplate(),
 		getHelmDocsVersionTemplates(),
 		getExtraTemplates(),
-		documentationTemplate,
-	}, nil
+	}
+}
+
+func parseTemplateFiles(t *template.Template, contents []string) error {
+	// Preserve whitespace trimming and variable scope across existing file boundaries.
+	if _, err := t.Parse(strings.Join(contents, "")); err == nil || len(contents) < 2 {
+		return err
+	}
+
+	// Separate parses let later files redefine blocks. Share named templates but
+	// keep each top-level body instead of replacing it with the next one.
+	for _, content := range contents {
+		part, err := t.New(t.Name()).Parse(content)
+		if err != nil {
+			return err
+		}
+		t.Root.Nodes = append(t.Root.Nodes, part.Root.Nodes...)
+	}
+	return nil
 }
 
 func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, badgeStyle string) (*template.Template, error) {
 	documentationTemplate := template.New(chartDocumentationInfo.ChartDirectory)
 	documentationTemplate.Funcs(util.FuncMap())
 	documentationTemplate.Funcs(template.FuncMap{"include": includeFun(documentationTemplate)})
-	goTemplateList, err := getDocumentationTemplates(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles, badgeStyle)
+	contents, err := readTemplateFiles(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles)
 	if err != nil {
+		log.Errorf("Failed to read documentation template for chart %s: %s", chartDocumentationInfo.ChartDirectory, err)
 		return nil, err
 	}
 
-	for _, t := range goTemplateList {
+	for _, t := range builtinTemplates(badgeStyle) {
 		_, err := documentationTemplate.Parse(t)
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err := parseTemplateFiles(documentationTemplate, contents); err != nil {
+		return nil, err
 	}
 
 	if len(templateFiles) > 0 && parse.IsEmptyTree(documentationTemplate.Root) {

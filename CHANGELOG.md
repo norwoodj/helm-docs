@@ -9,6 +9,7 @@
 
 ### Fixes
 
+- Allow a later `-t` file to override a `block` in an earlier file with `define` ([#277](https://github.com/norwoodj/helm-docs/issues/277)).
 - Discover charts when the search root or a parent path is a symlink while honoring `.helmdocsignore`, and allow `.Files` (including `.Files.Get`) to read files when the chart directory is a symlink. Nested symlinked directories are not followed ([#286](https://github.com/norwoodj/helm-docs/issues/286), [#394](https://github.com/norwoodj/helm-docs/pull/394), @viftode4).
 
 ### Release and maintenance
