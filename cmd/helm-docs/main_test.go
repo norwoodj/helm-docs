@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 
@@ -42,8 +43,11 @@ func BenchmarkHelmDocs(b *testing.B) {
 	}
 
 	// Benchmark the main function.
+	cmd := &cobra.Command{}
 	for n := 0; n < b.N; n++ {
-		helmDocs(nil, nil)
+		if err := helmDocs(cmd, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -105,6 +109,34 @@ func TestBooleanFlagUsageAndError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "must be true or false") {
 		t.Errorf("expected --dry-run=bad to report the allowed boolean values, got %v", err)
 	}
+}
+
+func TestGenerationFailures(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	for _, name := range []string{"valid", "parse", "execute", "data", "output"} {
+		require.NoError(t, os.CopyFS(filepath.Join(root, name), os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(root, "parse", "README.md.gotmpl"), []byte("{{ if }}"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "execute", "README.md.gotmpl"), []byte(`partial{{ fail "broken" }}`), 0o644))
+	existing := filepath.Join(root, "execute", "README.md")
+	require.NoError(t, os.WriteFile(existing, []byte("original"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "data", "values.yaml"), []byte("- item"), 0o644))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "output", "README.md"), 0o755))
+
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs([]string{"--chart-search-root", root})
+	err = cmd.Execute()
+	for _, name := range []string{"parse", "execute", "data", "output"} {
+		require.ErrorContains(t, err, filepath.Join(root, name))
+	}
+	readme, err := os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Equal(t, "original", string(readme))
+	readme, err = os.ReadFile(filepath.Join(root, "valid", "README.md"))
+	require.NoError(t, err)
+	require.NotEmpty(t, readme)
 }
 
 func TestResolveVersion(t *testing.T) {

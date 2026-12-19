@@ -2,6 +2,8 @@ package document
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,23 +14,18 @@ import (
 	"github.com/spf13/viper"
 )
 
-func getOutputFile(chartDirectory string, dryRun bool) (*os.File, error) {
-	if dryRun {
-		return os.Stdout, nil
+// PrintDocumentation calls GenerateDocumentation and logs any error as a warning.
+func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, dryRun bool, helmDocsVersion string, badgeStyle string, dependencyValues []DependencyValues, skipVersionFooter bool) {
+	if err := GenerateDocumentation(chartDocumentationInfo, chartSearchRoot, templateFiles, dryRun, helmDocsVersion, badgeStyle, dependencyValues, skipVersionFooter); err != nil {
+		log.Warn(err)
 	}
-
-	outputFile := viper.GetString("output-file")
-	f, err := os.Create(filepath.Join(chartDirectory, outputFile))
-
-	if err != nil {
-		return nil, err
-	}
-
-	return f, err
 }
 
-func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, dryRun bool, helmDocsVersion string, badgeStyle string, dependencyValues []DependencyValues, skipVersionFooter bool) {
-	log.Infof("Generating README Documentation for chart %s", chartDocumentationInfo.ChartDirectory)
+// GenerateDocumentation renders a chart before writing to its output file or,
+// for a dry run, stdout. It returns rendering and output errors with the chart path.
+func GenerateDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, dryRun bool, helmDocsVersion string, badgeStyle string, dependencyValues []DependencyValues, skipVersionFooter bool) error {
+	chartDir := chartDocumentationInfo.ChartDirectory
+	log.Infof("Generating README Documentation for chart %s", chartDir)
 
 	chartDocumentationTemplate, err := newChartDocumentationTemplate(
 		chartDocumentationInfo,
@@ -36,43 +33,35 @@ func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, char
 		templateFiles,
 		badgeStyle,
 	)
-
 	if err != nil {
-		log.Warnf("Error generating gotemplates for chart %s: %s", chartDocumentationInfo.ChartDirectory, err)
-		return
+		return fmt.Errorf("preparing template for chart %s: %w", chartDir, err)
 	}
 
 	chartTemplateDataObject, err := getChartTemplateData(chartDocumentationInfo, helmDocsVersion, dependencyValues, skipVersionFooter)
 	if err != nil {
-		log.Warnf("Error generating template data for chart %s: %s", chartDocumentationInfo.ChartDirectory, err)
-		return
-	}
-
-	outputFile, err := getOutputFile(chartDocumentationInfo.ChartDirectory, dryRun)
-	if err != nil {
-		log.Warnf("Could not open chart README file %s, skipping chart", filepath.Join(chartDocumentationInfo.ChartDirectory, viper.GetString("output-file")))
-		return
-	}
-
-	if !dryRun {
-		defer func() {
-			if err := outputFile.Close(); err != nil {
-				log.Warnf("Error closing documentation file %s: %s", outputFile.Name(), err)
-			}
-		}()
+		return fmt.Errorf("generating template data for chart %s: %w", chartDir, err)
 	}
 
 	var output bytes.Buffer
-	err = chartDocumentationTemplate.Execute(&output, chartTemplateDataObject)
-	if err != nil {
-		log.Warnf("Error generating documentation for chart %s: %s", chartDocumentationInfo.ChartDirectory, err)
+	if err := chartDocumentationTemplate.Execute(&output, chartTemplateDataObject); err != nil {
+		return fmt.Errorf("executing template for chart %s: %w", chartDir, err)
 	}
 
 	output = applyMarkDownFormat(output)
-	_, err = output.WriteTo(outputFile)
-	if err != nil {
-		log.Warnf("Error generating documentation file for chart %s: %s", chartDocumentationInfo.ChartDirectory, err)
+	if dryRun {
+		_, err = output.WriteTo(os.Stdout)
+	} else {
+		file, createErr := os.Create(filepath.Join(chartDir, viper.GetString("output-file")))
+		if createErr != nil {
+			return fmt.Errorf("creating documentation for chart %s: %w", chartDir, createErr)
+		}
+		_, writeErr := output.WriteTo(file)
+		err = errors.Join(writeErr, file.Close())
 	}
+	if err != nil {
+		return fmt.Errorf("writing documentation for chart %s: %w", chartDir, err)
+	}
+	return nil
 }
 
 func applyMarkDownFormat(output bytes.Buffer) bytes.Buffer {

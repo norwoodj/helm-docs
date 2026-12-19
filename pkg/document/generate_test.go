@@ -36,6 +36,34 @@ func TestApplyMarkDownFormat_SingleTrailingNewline(t *testing.T) {
 	}
 }
 
+func TestEmptyValuesDocument(t *testing.T) {
+	viper.Set("values-file", "values.yaml")
+	t.Cleanup(viper.Reset)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte("apiVersion: v2\nname: empty\nversion: 0.1.0\n"), 0o600))
+	rowsFor := func(input string) ([]valueRow, error) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(input), 0o600))
+		info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
+		require.NoError(t, err)
+		return getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+	}
+
+	for _, input := range []string{
+		"", "---", "---\n...\n",
+		"# Header\n--- # Empty\n# No defaults\n",
+		"--- # Empty\n# No defaults\n... # End\n",
+	} {
+		rows, err := rowsFor(input)
+		assert.NoError(t, err, "input %q", input)
+		assert.Empty(t, rows, "input %q", input)
+	}
+	for _, input := range []string{"null", "~", `""`, "[]", "!", "  ---", "---\n---\nkey: value"} {
+		_, err := rowsFor(input)
+		assert.ErrorContains(t, err, "values file must resolve to a map", "input %q", input)
+	}
+}
+
 func TestExtraSectionPreservesMarkdownHardBreak(t *testing.T) {
 	viper.Set("values-file", "values.yaml")
 	viper.Set("output-file", "README.md")

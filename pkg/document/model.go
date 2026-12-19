@@ -32,14 +32,15 @@ type valueRow struct {
 
 type chartTemplateData struct {
 	helm.ChartDocumentationInfo
-	HelmDocsVersion   string
-	Values            []valueRow
-	HasExampleColumn  bool
-	Sections          sections
-	Extras            []extra
-	Files             files
-	SkipVersionFooter bool
-	SkipFooterVersion bool
+	HelmDocsVersion    string
+	Values             []valueRow
+	HasExampleColumn   bool
+	HasConditionColumn bool
+	Sections           sections
+	Extras             []extra
+	Files              files
+	SkipVersionFooter  bool
+	SkipFooterVersion  bool
 }
 
 type sections struct {
@@ -244,6 +245,7 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 		HelmDocsVersion:        helmDocsVersion,
 		Values:                 valuesTableRows,
 		HasExampleColumn:       slices.ContainsFunc(valuesTableRows, func(row valueRow) bool { return row.Example != "" }),
+		HasConditionColumn:     slices.ContainsFunc(info.Dependencies, func(dep helm.ChartRequirementsItem) bool { return dep.Condition != "" }),
 		Extras:                 extras,
 		Sections:               valueRowsSectionSorted,
 		Files:                  files,
