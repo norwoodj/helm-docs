@@ -145,16 +145,59 @@ func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing
 	assert.Empty(t, buf.String())
 }
 
+func TestRequirementsTableConditions(t *testing.T) {
+	viper.Set("values-file", "values.yaml")
+	t.Cleanup(viper.Reset)
+	const dependencies = `dependencies:
+  - name: common
+    version: 1.0.0
+  - name: redis
+    alias: cache
+    version: 2.0.0
+    condition: cache.enabled,global.cache.enabled
+`
+	for _, version := range []string{"v1", "v2"} {
+		t.Run(version, func(t *testing.T) {
+			root := t.TempDir()
+			chart := "apiVersion: " + version + "\nname: app\nversion: 1.0.0\n"
+			if version == "v1" {
+				require.NoError(t, os.WriteFile(filepath.Join(root, "requirements.yaml"), []byte(dependencies), 0o600))
+			} else {
+				chart += dependencies
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte(chart), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte("cache: {enabled: false}\n"), 0o600))
+			info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{})
+			require.NoError(t, err)
+			data, err := getChartTemplateData(info, "", nil, true)
+			require.NoError(t, err)
+			tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
+			require.NoError(t, err)
+
+			var out strings.Builder
+			require.NoError(t, tpl.ExecuteTemplate(&out, "chart.requirementsTable", data))
+			assert.Equal(t, `| Repository | Name | Version | Condition |
+|------------|------|---------|-----------|
+|  | common | 1.0.0 |  |
+|  | cache(redis) | 2.0.0 | cache.enabled,global.cache.enabled |`, out.String())
+		})
+	}
+}
+
 func TestValuesTableExamples(t *testing.T) {
 	viper.Set("values-file", "values.yaml")
 	t.Cleanup(viper.Reset)
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: examples\nversion: 1.0.0\n"), 0o600))
-	const values = `# -- Choose a name
+	const values = `# -- Choose a|b or c\|d
 # @section -- Settings
-# @default -- generated
+# @default -- a|b\|c
 # @example   --   a|b \| c
 name: ""
+# pattern -- Match a|b
+pattern: "a|b"
+# -- (int|string) Target port
+foo|bar: 8080
 # other -- Optional
 # @example -- <value>
 other: null
@@ -172,12 +215,18 @@ enabled: true
 	var out strings.Builder
 	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableMd", data))
 	assert.Contains(t, out.String(), "| Key | Type | Default | Description | Example |")
-	assert.Contains(t, out.String(), `| name | string | generated | Choose a name | a\|b \| c |`)
+	assert.Contains(t, out.String(), `| name | string | a\|b\|c | Choose a\|b or c\|d | a\|b \| c |`)
+	assert.Contains(t, out.String(), "| pattern | string | `\"a\\|b\"` | Match a\\|b |  |")
+	assert.Contains(t, out.String(), `| foo\|bar | int\|string |`)
 	assert.Contains(t, out.String(), "| Optional | <value> |")
 	assert.Contains(t, out.String(), "| enabled | bool | `true` |  |  |")
 
 	out.Reset()
 	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableHtml", data))
 	assert.Contains(t, out.String(), "<th>Example</th>")
+	assert.Contains(t, out.String(), `<td>Choose a|b or c\|d</td>`)
+	assert.Contains(t, out.String(), `"a|b"`)
+	assert.Contains(t, out.String(), "<td>foo|bar</td>")
+	assert.Contains(t, out.String(), "<td>int|string</td>")
 	assert.Contains(t, out.String(), "<td><pre>&lt;value&gt;</pre></td>")
 }

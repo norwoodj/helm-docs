@@ -2,6 +2,7 @@
 
 ### Features
 
+- Expose `.Condition` on entries in `.Dependencies` and show a Condition column in Requirements when any dependency declares one ([#174](https://github.com/norwoodj/helm-docs/issues/174)).
 - Add `.MultilineDefault` to optionally render multiline `@notationType` defaults and auto-generated non-empty JSON objects or arrays across multiple lines in a single Markdown table cell when overriding `chart.valueDefaultColumnRenderMd`. This requires a Markdown renderer that supports inline HTML ([#310](https://github.com/norwoodj/helm-docs/pull/310), @adutra).
 - Add a single-line `# @example -- <text>` annotation after a value description in `values.yaml`. Markdown and HTML values tables show the `Example` column only when at least one displayed row has an example ([#298](https://github.com/norwoodj/helm-docs/issues/298), [#313](https://github.com/norwoodj/helm-docs/pull/313), @lewismc).
 - Add a Helm 4 plugin for running `helm chart-docs`. Releases after `v1.16.1` publish a signed plugin archive, and installation verifies the downloaded binary archive's SHA-256 checksum ([#377](https://github.com/norwoodj/helm-docs/issues/377), [#393](https://github.com/norwoodj/helm-docs/pull/393), @AndrewChubatiuk).
@@ -10,7 +11,11 @@
 ### Fixes
 
 - Recognize `# --` descriptions directly above YAML keys in strict mode ([#228](https://github.com/norwoodj/helm-docs/issues/228)).
+- Generate a README without a Values section when `values.yaml` contains an empty YAML document, including one with comments or an explicit `...` end marker ([#152](https://github.com/norwoodj/helm-docs/issues/152)).
+- Exit with a nonzero status if documentation generation fails for any chart, and preserve existing README files when template rendering fails ([#349](https://github.com/norwoodj/helm-docs/issues/349)).
+- Prevent pipes in keys, types, defaults, and descriptions from splitting Markdown values table cells ([#171](https://github.com/norwoodj/helm-docs/issues/171), [#118](https://github.com/norwoodj/helm-docs/issues/118)).
 - Discover charts when the search root or a parent path is a symlink while honoring `.helmdocsignore`, and allow `.Files` (including `.Files.Get`) to read files when the chart directory is a symlink. Nested symlinked directories are not followed ([#286](https://github.com/norwoodj/helm-docs/issues/286), [#394](https://github.com/norwoodj/helm-docs/pull/394), @viftode4).
+- Trigger all pre-commit hooks when `values-<env>.yaml` changes ([#149](https://github.com/norwoodj/helm-docs/issues/149)).
 
 ### Release and maintenance
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -142,7 +143,7 @@ func getChartToGenerate(documentationInfoByChartPath map[string]helm.ChartDocume
 	return documentationInfoToGenerate
 }
 
-func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int) {
+func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int) error {
 	templateFiles := viper.GetStringSlice("template-files")
 	badgeStyle := viper.GetString("badge-style")
 	skipVersionFooter := viper.GetBool("skip-version-footer")
@@ -152,6 +153,8 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 	documentDependencyValues := viper.GetBool("document-dependency-values")
 	documentationInfoToGenerate := getChartToGenerate(documentationInfoByChartPath)
 
+	var failures []error
+	var mu sync.Mutex
 	parallelProcessIterable(documentationInfoToGenerate, parallelism, func(elem interface{}) {
 		info := documentationInfoByChartPath[elem.(string)]
 		var err error
@@ -159,15 +162,23 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		if documentDependencyValues {
 			dependencyValues, err = document.GetDependencyValues(info, documentationInfoByChartPath)
 			if err != nil {
-				log.Warnf("Error evaluating dependency values for chart %s, skipping: %v", info.ChartDirectory, err)
-				return
+				err = fmt.Errorf("evaluating dependency values for chart %s: %w", info.ChartDirectory, err)
 			}
 		}
-		document.PrintDocumentation(info, chartSearchRoot, templateFiles, dryRun, version, badgeStyle, dependencyValues, skipVersionFooter)
+		if err == nil {
+			err = document.GenerateDocumentation(info, chartSearchRoot, templateFiles, dryRun, version, badgeStyle, dependencyValues, skipVersionFooter)
+		}
+		if err != nil {
+			mu.Lock()
+			failures = append(failures, err)
+			mu.Unlock()
+		}
 	})
+	return errors.Join(failures...)
 }
 
-func helmDocs(_ *cobra.Command, _ []string) {
+func helmDocs(cmd *cobra.Command, _ []string) error {
+	cmd.SilenceUsage = true
 	initializeCli()
 
 	chartSearchRoot := viper.GetString("chart-search-root")
@@ -182,10 +193,10 @@ func helmDocs(_ *cobra.Command, _ []string) {
 
 	documentationInfoByChartPath, err := readDocumentationInfoByChartPath(chartSearchRoot, parallelism)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
+	return writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
 }
 
 func main() {
@@ -196,7 +207,6 @@ func main() {
 	}
 
 	if err := command.Execute(); err != nil {
-		log.Errorf("Failed to start the CLI: %s", err)
 		os.Exit(1)
 	}
 }
