@@ -20,6 +20,7 @@ var (
 	emptyValuesDocumentRegex = regexp.MustCompile("^\uFEFF?" + yamlSpaceOrComments +
 		"---" + yamlSpaceOrComments +
 		"(\\.\\.\\." + yamlSpaceOrComments + ")?$")
+	schemaAnnotationRegex    = regexp.MustCompile(`^\s*#\s+@schema(\s|$)`)
 	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
 	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
 	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--\s+(\S.*)$`)
