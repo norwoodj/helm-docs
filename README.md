@@ -271,6 +271,10 @@ each chart directory.
 If any of the specified template files is not found for a chart (you'll notice most of the example charts do not have a README.md.gotmpl)
 file, then the internal default template is used instead.
 
+Custom templates can read the `annotations` map from `Chart.yaml` as `.Annotations`.
+Use `{{ index .Annotations "chart.kubee/status" }}` for keys containing dots or slashes.
+If the key or the entire map is missing, `index` returns an empty string.
+
 In addition to extra defined templates you specify in these template files, there are quite a few built-in templates that
 can be used as well:
 
