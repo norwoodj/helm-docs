@@ -108,11 +108,8 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 
 	documentationInfoByChartPath := make(map[string]helm.ChartDocumentationInfo, len(chartDirs))
 	documentationInfoByChartPathMu := &sync.Mutex{}
-	documentationParsingConfig, err := getDocumentationParsingConfigFromArgs()
-	if err != nil {
-		return nil, fmt.Errorf("error parsing the linting config%w", err)
-	}
 
+	// Parse all charts for dependency lookup. Strict validation applies after chart selection.
 	check := viper.GetBool("check")
 	selected := viper.GetStringSlice("chart-to-generate")
 	// Explicit targets stay missing until discovery finds and parses them.
@@ -125,7 +122,7 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 	parallelProcessIterable(chartDirs, parallelism, func(elem interface{}) {
 		chartDir := elem.(string)
 		chartPath := filepath.Join(chartSearchRoot, chartDir)
-		info, err := helm.ParseChartInformation(chartPath, documentationParsingConfig)
+		info, err := helm.ParseChartInformation(chartPath, helm.ChartValuesDocumentationParsingConfig{})
 		documentationInfoByChartPathMu.Lock()
 		defer documentationInfoByChartPathMu.Unlock()
 		if err != nil {
@@ -185,14 +182,22 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 	documentDependencyValues := viper.GetBool("document-dependency-values")
 	documentationInfoToGenerate := getChartToGenerate(documentationInfoByChartPath)
 
+	config, err := getDocumentationParsingConfigFromArgs()
+	if err != nil {
+		return fmt.Errorf("error parsing the linting config: %w", err)
+	}
+
 	var outdated outdatedDocs
 	var failures []error
 	var mu sync.Mutex
 	parallelProcessIterable(documentationInfoToGenerate, parallelism, func(elem interface{}) {
 		info := documentationInfoByChartPath[elem.(string)]
-		var err error
+		err := helm.CheckDocumentation(info.ChartValues, info.ChartValuesDescriptions, config)
+		if err != nil {
+			err = fmt.Errorf("chart %s: %w", info.ChartDirectory, err)
+		}
 		var dependencyValues []document.DependencyValues
-		if documentDependencyValues {
+		if err == nil && documentDependencyValues {
 			dependencyValues, err = document.GetDependencyValues(info, documentationInfoByChartPath)
 			if err != nil {
 				err = fmt.Errorf("evaluating dependency values for chart %s: %w", info.ChartDirectory, err)

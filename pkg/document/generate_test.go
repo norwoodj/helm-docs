@@ -64,6 +64,30 @@ func TestEmptyValuesDocument(t *testing.T) {
 	}
 }
 
+func TestChartAnnotations(t *testing.T) {
+	viper.Set("values-file", "values.yaml")
+	viper.Set("output-file", "README.md")
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	const chart = "apiVersion: v2\nname: app\nversion: 1.0.0\n"
+	const template = `status=[{{ index .Annotations "chart.kubee/status" }}]`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "README.md.gotmpl"), []byte(template), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte("{}\n"), 0o600))
+
+	for _, tc := range []struct{ annotations, want string }{
+		{"annotations:\n  chart.kubee/status: stable\n", "status=[stable]\n"},
+		{"", "status=[]\n"},
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte(chart+tc.annotations), 0o600))
+		info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{})
+		require.NoError(t, err)
+		require.NoError(t, GenerateDocumentation(info, root, []string{"README.md.gotmpl"}, false, "", "flat-square", nil, true))
+		readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, string(readme))
+	}
+}
+
 func TestExtraSectionPreservesMarkdownHardBreak(t *testing.T) {
 	viper.Set("values-file", "values.yaml")
 	viper.Set("output-file", "README.md")

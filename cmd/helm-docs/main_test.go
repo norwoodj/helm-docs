@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,6 +112,46 @@ func TestBooleanFlagUsageAndError(t *testing.T) {
 	}
 }
 
+func TestIgnoreFileDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		git, absolute bool
+	}{
+		{"relative", true, false},
+		{"absolute", true, true},
+		{"outside Git", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			root := t.TempDir()
+			if tc.git {
+				require.NoError(t, exec.Command("git", "init", "-q", root).Run())
+			}
+			charts := filepath.Join(root, "app", "charts")
+			for _, name := range []string{"app-portal", "other"} {
+				require.NoError(t, os.CopyFS(filepath.Join(charts, name), os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+			}
+			t.Chdir(root)
+			ignoreFile := filepath.Join("app", ".helmdocsignore")
+			if tc.absolute {
+				ignoreFile = filepath.Join(root, ignoreFile)
+			}
+			require.NoError(t, os.WriteFile(ignoreFile, []byte("charts/app-portal\n"), 0o600))
+			readme := filepath.Join(charts, "app-portal", "README.md")
+			require.NoError(t, os.WriteFile(readme, []byte("handwritten"), 0o600))
+
+			cmd, err := newHelmDocsCommand(helmDocs)
+			require.NoError(t, err)
+			cmd.SetArgs([]string{"-c", "app", "-i", ignoreFile})
+			require.NoError(t, cmd.Execute())
+			content, err := os.ReadFile(readme)
+			require.NoError(t, err)
+			require.Equal(t, "handwritten", string(content))
+			require.FileExists(t, filepath.Join(charts, "other", "README.md"))
+		})
+	}
+}
+
 func TestGenerationFailures(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	root := t.TempDir()
@@ -137,6 +178,38 @@ func TestGenerationFailures(t *testing.T) {
 	readme, err = os.ReadFile(filepath.Join(root, "valid", "README.md"))
 	require.NoError(t, err)
 	require.NotEmpty(t, readme)
+}
+
+func TestStrictModeChartSelection(t *testing.T) {
+	root := t.TempDir()
+	valid := filepath.Join(root, "valid")
+	missing := filepath.Join(root, "missing")
+	for _, dir := range []string{valid, missing} {
+		require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte("# -- Port\nport: 80\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(missing, "values.yaml"), []byte("port: 80\n"), 0o644))
+
+	run := func(args ...string) error {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		return cmd.Execute()
+	}
+	t.Cleanup(viper.Reset)
+
+	err := run("-x")
+	require.ErrorContains(t, err, missing)
+	require.ErrorContains(t, err, "port")
+	require.FileExists(t, filepath.Join(valid, "README.md"))
+	require.NoFileExists(t, filepath.Join(missing, "README.md"))
+
+	require.NoError(t, run("-x", "-g", valid))
+	require.ErrorContains(t, run("-x", "-g", missing, "-d"), "port")
+	require.NoError(t, run())
+	require.FileExists(t, filepath.Join(missing, "README.md"))
 }
 
 func TestResolveVersion(t *testing.T) {
