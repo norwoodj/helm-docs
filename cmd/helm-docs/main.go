@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -199,7 +200,24 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	return writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
 }
 
+// Match the tags produced by scripts/release so pseudo-versions never become release links.
+var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
+func resolveVersion(injected, moduleVersion string) string {
+	if injected != "" {
+		return injected
+	}
+	if releaseTag.MatchString(moduleVersion) {
+		return strings.TrimPrefix(moduleVersion, "v")
+	}
+	return ""
+}
+
 func main() {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version = resolveVersion(version, info.Main.Version)
+	}
+
 	command, err := newHelmDocsCommand(helmDocs)
 	if err != nil {
 		log.Errorf("Failed to create the CLI commander: %s", err)

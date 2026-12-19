@@ -16,6 +16,7 @@
 - Exit with a nonzero status if documentation generation fails for any chart, and preserve existing README files when template rendering fails ([#349](https://github.com/norwoodj/helm-docs/issues/349)).
 - Allow a later `-t` file to override a `block` in an earlier file with `define` ([#277](https://github.com/norwoodj/helm-docs/issues/277)).
 - Prevent pipes in keys, types, defaults, and descriptions from splitting Markdown values table cells ([#171](https://github.com/norwoodj/helm-docs/issues/171), [#118](https://github.com/norwoodj/helm-docs/issues/118)).
+- Show the release version in `--version` and the generated README footer when installing helm-docs with `go install` at a release tag.
 - Discover charts when the search root or a parent path is a symlink while honoring `.helmdocsignore`, and allow `.Files` (including `.Files.Get`) to read files when the chart directory is a symlink. Nested symlinked directories are not followed ([#286](https://github.com/norwoodj/helm-docs/issues/286), [#394](https://github.com/norwoodj/helm-docs/pull/394), @viftode4).
 - Trigger all pre-commit hooks when `values-<env>.yaml` changes ([#149](https://github.com/norwoodj/helm-docs/issues/149)).
 

@@ -139,6 +139,14 @@ func TestGenerationFailures(t *testing.T) {
 	require.NotEmpty(t, readme)
 }
 
+func TestResolveVersion(t *testing.T) {
+	require.Equal(t, "1.2.3", resolveVersion("1.2.3", "v1.2.4"))
+	require.Equal(t, "1.2.4", resolveVersion("", "v1.2.4"))
+	require.Empty(t, resolveVersion("", "(devel)"))
+	require.Empty(t, resolveVersion("", "v1.2.5-0.20261217000000-abcdef123456"))
+	require.Empty(t, resolveVersion("", "v1.2.4+dirty"))
+}
+
 func TestVersionFooter(t *testing.T) {
 	t.Setenv("HELM_DOCS_SKIP_VERSION_FOOTER", "")
 	previousVersion := version
