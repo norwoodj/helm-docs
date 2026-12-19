@@ -221,6 +221,15 @@ helm-docs --dry-run # prints generated documentation to stdout rather than modif
 The tool searches recursively through subdirectories of the current directory for `Chart.yaml` files and generates documentation
 for every chart that it finds.
 
+Use `helm-docs --check` to compare the selected charts' generated documentation with `README.md` (or the file
+specified by `-o`) without writing files. It lists missing or outdated paths and exits `2` if any differ, or `0`
+if all match. Errors take precedence and return `1`, including missing `-g` targets and failed validation.
+Automatic discovery skips library charts that lack `values.yaml`. Selecting such a chart with `-g` or
+specifying a missing custom values file with `-f` is an error. Use `--check` and `--dry-run` separately.
+
+Use the same chart paths for `-g` as for normal generation. Include the search root in each path, for example
+`helm-docs --check -c charts -g charts/myapp`. With an absolute search root, use absolute chart paths.
+
 ### Using docker
 
 You can mount a directory with charts under `/helm-docs` within the container.
@@ -243,6 +252,11 @@ helm-docs supports a `.helmdocsignore` file, exactly like a `.gitignore` file in
 when searching for charts. Directories specified need not be charts themselves, so parent directories containing potentially
 many charts can be ignored and none of the charts underneath them will be processed. You may also directly reference the
 Chart.yaml file for a chart to skip processing for it.
+
+By default, helm-docs reads `.helmdocsignore` from the Git repository root or the current directory outside Git.
+Relative `-i` (`--ignore-file`) paths start there, and absolute paths work too.
+Rules are relative to the ignore file's directory. An ignore file in a subdirectory applies only to that subtree.
+For example, with `helm-docs -c app -i app/.helmdocsignore`, the rule `charts/app-portal` skips `app/charts/app-portal`.
 
 ## Generating Doc with Dependency values
 Umbrella Helm chart documentation can include dependency values with `document-dependency-values` flag.
@@ -271,6 +285,10 @@ each chart directory.
 By default, helm-docs appends the built-in template to the files it finds if any template is missing.
 Use `--require-template-files` to require every `-t` file, or `README.md.gotmpl` when `-t` is omitted.
 If a file is missing, helm-docs skips writing that chart's README, finishes the other charts, and exits nonzero.
+
+Custom templates can read the `annotations` map from `Chart.yaml` as `.Annotations`.
+Use `{{ index .Annotations "chart.kubee/status" }}` for keys containing dots or slashes.
+If the key or the entire map is missing, `index` returns an empty string.
 
 In addition to extra defined templates you specify in these template files, there are quite a few built-in templates that
 can be used as well:
@@ -414,6 +432,9 @@ examples in particular document the new comment format.
 
 Note that comments can continue on the next line. In that case leave out the double dash, and the lines will simply be
 appended with a space in-between, as in the `controller.replicas` field in the example above
+
+In both comment styles, helm-docs skips standalone `# @schema` annotation lines and continues the description on
+the next line. Inline mentions of `@schema` and `# @schema` lines inside `@raw` or `@extra` blocks stay literal.
 
 The following rules are used to determine which values will be added to the values table in the README:
 
@@ -677,7 +698,8 @@ For a more concrete examples on how to do these custom rendering, see [example h
 
 Strict mode checks each YAML mapping key independently, including parent keys and keys inside list items.
 Document each key with `# -- Description` directly above it or a legacy `# path.to.key -- Description` comment.
-When validation passes, `helm-docs -x` proceeds to write the README files; add `-d` (`--dry-run`) for a read-only check.
+`helm-docs -x` skips charts with undocumented keys, writes READMEs for valid charts, and exits nonzero if any selected chart fails.
+Use `-g` to limit validation and generation to specific charts. Add `-d` (`--dry-run`) for a read-only check.
 
 By default, this option is turned off:
 
@@ -692,7 +714,7 @@ but you can use the `-x` flag to turn it on:
 ```shell
 helm-docs -x -c  example-charts/helm-3
 INFO[2023-06-29T07:55:12-07:00] Found Chart directories [.]
-WARN[2023-06-29T07:55:12-07:00] Error parsing information for chart ., skipping: values without documentation:
+Error: chart example-charts/helm-3: values without documentation:
 controller
 controller.name
 controller.image
@@ -720,7 +742,7 @@ Multiple regexp can be passed, as in the following example:
 ```shell
 helm-docs -x -z="controller.image.*" -z="controller.service.*"  -z="controller.extraVolumes.*"  -c  example-charts/helm-3
 INFO[2023-06-29T08:21:04-07:00] Found Chart directories [.]
-WARN[2023-06-29T08:21:04-07:00] Error parsing information for chart ., skipping: values without documentation:
+Error: chart example-charts/helm-3: values without documentation:
 controller
 controller.name
 controller.livenessProbe.httpGet
@@ -733,7 +755,7 @@ It is also possible to ignore specific errors using the `-y` argument. Note that
 ```shell
 helm-docs -x -y="controller.name" -y="controller.service"  -c  example-charts/helm-3
 INFO[2023-06-29T08:23:40-07:00] Found Chart directories [.]
-WARN[2023-06-29T08:23:40-07:00] Error parsing information for chart ., skipping: values without documentation:
+Error: chart example-charts/helm-3: values without documentation:
 controller
 controller.image
 controller.extraVolumes.[0].name
