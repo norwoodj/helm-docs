@@ -126,6 +126,10 @@ func ParseComment(commentLines []string) (string, ChartValueDescription) {
 	var isRaw = false
 
 	for _, line := range commentLines[docStartIdx+1:] {
+		if !isRaw && strings.HasPrefix(strings.TrimLeft(line, " \t"), "##") {
+			continue
+		}
+
 		rawFlagMatch := rawDescriptionRegex.FindStringSubmatch(line)
 		defaultCommentMatch := defaultValueRegex.FindStringSubmatch(line)
 		notationTypeCommentMatch := valueNotationTypeRegex.FindStringSubmatch(line)

@@ -9,6 +9,7 @@
 
 ### Fixes
 
+- Ignore `##` lines in value descriptions again, except inside `@raw` blocks ([#148](https://github.com/norwoodj/helm-docs/issues/148)).
 - Discover charts when the search root or a parent path is a symlink while honoring `.helmdocsignore`, and allow `.Files` (including `.Files.Get`) to read files when the chart directory is a symlink. Nested symlinked directories are not followed ([#286](https://github.com/norwoodj/helm-docs/issues/286), [#394](https://github.com/norwoodj/helm-docs/pull/394), @viftode4).
 
 ### Release and maintenance
