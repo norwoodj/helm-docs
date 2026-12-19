@@ -202,8 +202,10 @@ func parseChartValuesFile(chartDirectory string) (yaml.Node, error) {
 	return values, err
 }
 
-func checkDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescription, config ChartValuesDocumentationParsingConfig) error {
-	if len(rootNode.Content) == 0 {
+// CheckDocumentation reports undocumented keys in a parsed values document
+// when strict mode is enabled, excluding paths allowed by config.
+func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescription, config ChartValuesDocumentationParsingConfig) error {
+	if !config.StrictMode || rootNode == nil || len(rootNode.Content) == 0 {
 		return nil
 	}
 	valuesWithoutDocs := collectValuesWithoutDoc(rootNode.Content[0], comments, make([]string, 0))
@@ -392,11 +394,8 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 		return nil, nil, err
 	}
 
-	if lintingConfig.StrictMode {
-		err := checkDocumentation(values, keyToDescriptions, lintingConfig)
-		if err != nil {
-			return nil, nil, err
-		}
+	if err := CheckDocumentation(values, keyToDescriptions, lintingConfig); err != nil {
+		return nil, nil, err
 	}
 	return keyToDescriptions, extras, nil
 }

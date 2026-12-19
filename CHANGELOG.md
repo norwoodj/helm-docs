@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Exit with a nonzero status when `-x` finds undocumented keys in selected charts and still generate documentation for valid charts ([#169](https://github.com/norwoodj/helm-docs/issues/169)).
 - Recognize `# --` descriptions directly above YAML keys in strict mode ([#228](https://github.com/norwoodj/helm-docs/issues/228)).
 - Generate a README without a Values section when `values.yaml` contains an empty YAML document, including one with comments or an explicit `...` end marker ([#152](https://github.com/norwoodj/helm-docs/issues/152)).
 - Ignore `##` lines in value descriptions again, except inside `@raw` blocks ([#148](https://github.com/norwoodj/helm-docs/issues/148)).
