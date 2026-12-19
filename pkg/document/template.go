@@ -484,7 +484,6 @@ func getDocumentationTemplate(chartDirectory string, chartSearchRoot string, tem
 func getDocumentationTemplates(chartDirectory string, chartSearchRoot string, templateFiles []string, badgeStyle string) ([]string, error) {
 	documentationTemplate, err := getDocumentationTemplate(chartDirectory, chartSearchRoot, templateFiles)
 	if err != nil {
-		log.Errorf("Failed to read documentation template for chart %s: %s", chartDirectory, err)
 		return nil, err
 	}
 
