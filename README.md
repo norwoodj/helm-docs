@@ -134,7 +134,9 @@ pre-commit install
 pre-commit install-hooks
 ```
 
-Future changes to your chart's `requirements.yaml`, `values.yaml`, `Chart.yaml`, or `README.md.gotmpl` files will cause an update to documentation when you commit.
+Each `helm-docs` hook runs when you commit changes to `requirements.yaml`, `values.yaml`, `values-<env>.yaml`, `Chart.yaml`, or `README.md.gotmpl`.
+By default, `helm-docs` reads `values.yaml` even when another file triggers the hook.
+To document `values-prod.yaml` in each chart, set `args: ["-f", "values-prod.yaml"]` on the hook.
 
 There are several variants of `pre-commit` hooks to choose from depending on your use case.
 
