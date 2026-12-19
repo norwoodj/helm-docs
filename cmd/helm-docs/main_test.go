@@ -180,6 +180,38 @@ func TestGenerationFailures(t *testing.T) {
 	require.NotEmpty(t, readme)
 }
 
+func TestStrictModeChartSelection(t *testing.T) {
+	root := t.TempDir()
+	valid := filepath.Join(root, "valid")
+	missing := filepath.Join(root, "missing")
+	for _, dir := range []string{valid, missing} {
+		require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte("# -- Port\nport: 80\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(missing, "values.yaml"), []byte("port: 80\n"), 0o644))
+
+	run := func(args ...string) error {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		return cmd.Execute()
+	}
+	t.Cleanup(viper.Reset)
+
+	err := run("-x")
+	require.ErrorContains(t, err, missing)
+	require.ErrorContains(t, err, "port")
+	require.FileExists(t, filepath.Join(valid, "README.md"))
+	require.NoFileExists(t, filepath.Join(missing, "README.md"))
+
+	require.NoError(t, run("-x", "-g", valid))
+	require.ErrorContains(t, run("-x", "-g", missing, "-d"), "port")
+	require.NoError(t, run())
+	require.FileExists(t, filepath.Join(missing, "README.md"))
+}
+
 func TestResolveVersion(t *testing.T) {
 	require.Equal(t, "1.2.3", resolveVersion("1.2.3", "v1.2.4"))
 	require.Equal(t, "1.2.4", resolveVersion("", "v1.2.4"))

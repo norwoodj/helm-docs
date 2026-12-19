@@ -17,7 +17,7 @@ Generate and maintain Helm chart `README.md` files from `Chart.yaml`, `values.ya
 
 1. Check the repository's `Makefile`, `.pre-commit-config.yaml`, or CI config first and reuse its flags (`-c`, `-g`, `-t`, `-f`, `-o`, `-s`, `-r`, `-u`, `-x`).
 2. Edit source files (`values.yaml`, `Chart.yaml`, `README.md.gotmpl`, or shared `.gotmpl` files) instead of hand-editing `README.md`, which the next `helm-docs` run overwrites.
-3. Preview with `helm-docs -d` (`--dry-run`); add `-x` (`--documentation-strict-mode`) when strict validation applies. Always check stderr for `WARN` lines and confirm stdout includes every intended chart: strict-mode failures, duplicate `@extra` titles, wrong `-g` paths, missing or invalid `values.yaml`, malformed tags, repeated `# --`, and bodyless templates all log warnings while exiting `0`.
+3. Preview with `helm-docs -d` (`--dry-run`); add `-x` (`--documentation-strict-mode`) when strict validation applies. Always check stderr for `WARN` lines and confirm stdout includes every intended chart: duplicate `@extra` titles, wrong `-g` paths, missing or invalid `values.yaml`, malformed tags, repeated `# --`, and bodyless templates all log warnings while exiting `0`.
 4. Run the same command without `-d` to write files (`-x` alone overwrites `README.md` for every chart that passes validation).
 5. Inspect both `git status` (for newly created untracked READMEs) and `git diff` across `Key`, `Type`, `Default`, and `Description`.
 
@@ -123,8 +123,7 @@ Strict mode (`-x` / `--documentation-strict-mode`) has important caveats:
 
 - `-x` accepts `# -- Description` directly above a key and legacy named comments (`# path.to.key -- Description`).
 - `-x` checks every mapping key, including intermediate parent maps and mapping keys inside list items (using dot-joined paths such as `ports.[0].name`), even when a parent map has a comment.
-- When undocumented values are found, `helm-docs -x` logs a `WARN` (`values without documentation: ...`), skips that chart, and **exits `0`**; always check stderr.
-- `-x` validates all charts discovered under `-c`, even when `-g` selects a subset.
+- `-x` checks only selected charts when `-g` is set. For each chart with undocumented keys, it reports the chart path and keys and skips generation. It finishes valid charts and exits nonzero if any selected chart fails.
 - Default exemptions are `-y` (`service.type,image.repository,image.tag`) and `-z` (`.*service\.type,.*image\.repository,.*image\.tag`); pass `-y= -z=` to clear both. `-y` exempts only the matching path itself (not its child keys), and because paths are joined with `.`, `-y a.b` matches both nested `a.b` and a literal top-level key `a.b`.
 
 ## Custom templates and fallbacks
@@ -165,7 +164,7 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `-i`, `--ignore-file` | `.helmdocsignore` | Ignore file excluding chart directories or `Chart.yaml` files |
 | `--skip-footer-version` | `false` | Keep the project link without the version number unless `--skip-version-footer` hides the footer |
 | `--skip-version-footer` | `false` | Omit the `helm-docs` version footer in the default template |
-| `-x`, `--documentation-strict-mode` | `false` | Skip charts with undocumented values and log a warning |
+| `-x`, `--documentation-strict-mode` | `false` | Skip charts with undocumented values and exit nonzero |
 | `-y`, `--documentation-strict-ignore-absent` | `service.type,image.repository,image.tag` | Exact paths exempt from `-x` |
 | `-z`, `--documentation-strict-ignore-absent-regex` | `.*service\.type,.*image\.repository,.*image\.tag` | Regexes exempt from `-x` |
 
@@ -186,4 +185,4 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | Value description lost or trailing `@extra` text leaks into `Description` | Physical blank line inside `@extra`, or standalone `@extra` placed between keys above `# --` | Use bare `#` inside `@extra`; move standalone `@extra` blocks to the end of `values.yaml` |
 | Undocumented leaf keys vanished from Values table | Parent map or list was given a description | Document each child leaf you want listed, or remove the parent comment |
 | `-x` reports a child key despite a `# --` comment on its parent | Strict mode checks each key independently | Document the child or exempt its path with `-y` or `-z` |
-| Command exits `0` with no changes or an empty README | Chart skipped (strict mode, duplicate `@extra`, wrong `-g`, YAML error) or loaded templates have no body | Check stderr `WARN` lines, match `-g` to `-c`, and ensure one template has a body |
+| Command exits `0` with no changes or an empty README | Chart skipped (duplicate `@extra`, wrong `-g`, YAML error) or loaded templates have no body | Check stderr `WARN` lines, match `-g` to `-c`, and ensure one template has a body |
