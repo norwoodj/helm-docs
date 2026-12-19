@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 
@@ -73,6 +75,13 @@ func getDocumentationParsingConfigFromArgs() (helm.ChartValuesDocumentationParsi
 	}, nil
 }
 
+func missingDefaultLibraryValues(info helm.ChartDocumentationInfo, err error) bool {
+	var pathErr *os.PathError
+	return info.Type == "library" && viper.GetString("values-file") == "values.yaml" &&
+		errors.Is(err, os.ErrNotExist) && errors.As(err, &pathErr) &&
+		pathErr.Path == filepath.Join(info.ChartDirectory, "values.yaml")
+}
+
 func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (map[string]helm.ChartDocumentationInfo, error) {
 	var fullChartSearchRoot string
 
@@ -101,19 +110,35 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 	documentationInfoByChartPathMu := &sync.Mutex{}
 
 	// Parse all charts for dependency lookup. Strict validation applies after chart selection.
+	check := viper.GetBool("check")
+	selected := viper.GetStringSlice("chart-to-generate")
+	// Explicit targets stay missing until discovery finds and parses them.
+	checkErrors := make(map[string]error)
+	if check {
+		for _, chartPath := range selected {
+			checkErrors[chartPath] = fmt.Errorf("chart not found: %s", chartPath)
+		}
+	}
 	parallelProcessIterable(chartDirs, parallelism, func(elem interface{}) {
 		chartDir := elem.(string)
-		info, err := helm.ParseChartInformation(filepath.Join(chartSearchRoot, chartDir), helm.ChartValuesDocumentationParsingConfig{})
+		chartPath := filepath.Join(chartSearchRoot, chartDir)
+		info, err := helm.ParseChartInformation(chartPath, helm.ChartValuesDocumentationParsingConfig{})
+		documentationInfoByChartPathMu.Lock()
+		defer documentationInfoByChartPathMu.Unlock()
 		if err != nil {
+			_, requested := checkErrors[chartPath]
+			if check && (requested || (len(selected) == 0 && !missingDefaultLibraryValues(info, err))) {
+				checkErrors[chartPath] = fmt.Errorf("parsing chart %s: %w", chartPath, err)
+				return
+			}
 			log.Warnf("Error parsing information for chart %s, skipping: %s", chartDir, err)
 			return
 		}
-		documentationInfoByChartPathMu.Lock()
+		delete(checkErrors, chartPath)
 		documentationInfoByChartPath[info.ChartDirectory] = info
-		documentationInfoByChartPathMu.Unlock()
 	})
 
-	return documentationInfoByChartPath, nil
+	return documentationInfoByChartPath, errors.Join(slices.Collect(maps.Values(checkErrors))...)
 }
 
 func getChartToGenerate(documentationInfoByChartPath map[string]helm.ChartDocumentationInfo) map[string]helm.ChartDocumentationInfo {
@@ -126,7 +151,7 @@ func getChartToGenerate(documentationInfoByChartPath map[string]helm.ChartDocume
 	for _, chartDirectory := range generateDirectories {
 		if info, ok := documentationInfoByChartPath[chartDirectory]; ok {
 			documentationInfoToGenerate[chartDirectory] = info
-		} else {
+		} else if !viper.GetBool("check") {
 			log.Warnf("Couldn't find documentation Info for <%s> - skipping", chartDirectory)
 			skipped = true
 		}
@@ -139,6 +164,12 @@ func getChartToGenerate(documentationInfoByChartPath map[string]helm.ChartDocume
 		log.Warnf("Some charts listed in `chart-to-generate` wasn't found. List of charts to choose: [%s]", strings.Join(possibleCharts, ", "))
 	}
 	return documentationInfoToGenerate
+}
+
+type outdatedDocs []string
+
+func (messages outdatedDocs) Error() string {
+	return strings.Join(messages, "\n")
 }
 
 func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int) error {
@@ -156,6 +187,7 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		return fmt.Errorf("error parsing the linting config: %w", err)
 	}
 
+	var outdated outdatedDocs
 	var failures []error
 	var mu sync.Mutex
 	parallelProcessIterable(documentationInfoToGenerate, parallelism, func(elem interface{}) {
@@ -176,10 +208,21 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		}
 		if err != nil {
 			mu.Lock()
-			failures = append(failures, err)
+			if errors.Is(err, document.ErrDocumentationOutdated) {
+				outdated = append(outdated, err.Error())
+			} else {
+				failures = append(failures, err)
+			}
 			mu.Unlock()
 		}
 	})
+	if len(outdated) > 0 {
+		slices.Sort(outdated)
+		if len(failures) == 0 {
+			return outdated
+		}
+		failures = append(failures, outdated)
+	}
 	return errors.Join(failures...)
 }
 
@@ -189,6 +232,9 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 
 	chartSearchRoot := viper.GetString("chart-search-root")
 	dryRun := viper.GetBool("dry-run")
+	if dryRun && viper.GetBool("check") {
+		return errors.New("--check and --dry-run cannot be used together")
+	}
 
 	parallelism := runtime.NumCPU() * 2
 
@@ -198,11 +244,16 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	}
 
 	documentationInfoByChartPath, err := readDocumentationInfoByChartPath(chartSearchRoot, parallelism)
-	if err != nil {
+	if documentationInfoByChartPath == nil {
 		return err
 	}
 
-	return writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
+	// Check every readable chart even when another selected chart failed to parse.
+	generationErr := writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
+	if err != nil {
+		return errors.Join(err, generationErr)
+	}
+	return generationErr
 }
 
 // Match the tags produced by scripts/release so pseudo-versions never become release links.
@@ -229,7 +280,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := command.Execute(); err != nil {
-		os.Exit(1)
+	os.Exit(exitCode(command.Execute()))
+}
+
+func exitCode(err error) int {
+	switch err.(type) {
+	case nil:
+		return 0
+	case outdatedDocs:
+		return 2
+	default:
+		return 1
 	}
 }

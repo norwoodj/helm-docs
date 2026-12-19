@@ -21,8 +21,13 @@ func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, char
 	}
 }
 
+// ErrDocumentationOutdated indicates a missing or outdated output file in check mode.
+var ErrDocumentationOutdated = errors.New("missing or outdated documentation")
+
 // GenerateDocumentation renders a chart before writing to its output file or,
 // for a dry run, stdout. It returns rendering and output errors with the chart path.
+// In check mode it compares the rendered bytes with the output file without
+// writing and wraps ErrDocumentationOutdated with the path on a mismatch.
 func GenerateDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, dryRun bool, helmDocsVersion string, badgeStyle string, dependencyValues []DependencyValues, skipVersionFooter bool) error {
 	chartDir := chartDocumentationInfo.ChartDirectory
 	log.Infof("Generating README Documentation for chart %s", chartDir)
@@ -51,7 +56,15 @@ func GenerateDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, c
 	if dryRun {
 		_, err = output.WriteTo(os.Stdout)
 	} else {
-		file, createErr := os.Create(filepath.Join(chartDir, viper.GetString("output-file")))
+		outputPath := filepath.Join(chartDir, viper.GetString("output-file"))
+		if viper.GetBool("check") {
+			existing, readErr := os.ReadFile(outputPath)
+			if errors.Is(readErr, os.ErrNotExist) || (readErr == nil && !bytes.Equal(existing, output.Bytes())) {
+				return fmt.Errorf("%w: %s", ErrDocumentationOutdated, outputPath)
+			}
+			return readErr
+		}
+		file, createErr := os.Create(outputPath)
 		if createErr != nil {
 			return fmt.Errorf("creating documentation for chart %s: %w", chartDir, createErr)
 		}

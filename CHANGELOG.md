@@ -3,6 +3,7 @@
 ### Features
 
 - Expose `Chart.yaml` annotations as `.Annotations` in custom templates ([#287](https://github.com/norwoodj/helm-docs/issues/287)).
+- Add `--check` to report missing or outdated documentation without writing files. It exits `0` when all selected files match, `2` for differences, and `1` for errors ([#143](https://github.com/norwoodj/helm-docs/issues/143)).
 - Expose `.Condition` on entries in `.Dependencies` and show a Condition column in Requirements when any dependency declares one ([#174](https://github.com/norwoodj/helm-docs/issues/174)).
 - Add `.MultilineDefault` to optionally render multiline `@notationType` defaults and auto-generated non-empty JSON objects or arrays across multiple lines in a single Markdown table cell when overriding `chart.valueDefaultColumnRenderMd`. This requires a Markdown renderer that supports inline HTML ([#310](https://github.com/norwoodj/helm-docs/pull/310), @adutra).
 - Add a single-line `# @example -- <text>` annotation after a value description in `values.yaml`. Markdown and HTML values tables show the `Example` column only when at least one displayed row has an example ([#298](https://github.com/norwoodj/helm-docs/issues/298), [#313](https://github.com/norwoodj/helm-docs/pull/313), @lewismc).

@@ -220,6 +220,60 @@ func TestResolveVersion(t *testing.T) {
 	require.Empty(t, resolveVersion("", "v1.2.4+dirty"))
 }
 
+func TestCheck(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "first")
+	second := filepath.Join(root, "second")
+	for _, chart := range []string{first, second} {
+		require.NoError(t, os.CopyFS(chart, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		defer viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		var stderr strings.Builder
+		cmd.SetErr(&stderr)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		err = cmd.Execute()
+		require.Equal(t, want, exitCode(err), "args %v: %v", args, err)
+		return stderr.String()
+	}
+
+	run(0, "-o", "docs.md")
+	library := filepath.Join(root, "library")
+	require.NoError(t, os.CopyFS(library, os.DirFS("../../example-charts/umbrella/charts/library")))
+	run(0, "--check", "-o", "docs.md")
+	require.Contains(t, run(1, "--check", "-g", library), filepath.Join(library, "values.yaml"))
+	require.Contains(t, run(1, "--check", "-f", "custom.yaml"), filepath.Join(library, "custom.yaml"))
+
+	outdated := filepath.Join(first, "README.md")
+	missing := filepath.Join(second, "README.md")
+	require.NoError(t, os.WriteFile(outdated, []byte("old"), 0o644))
+	message := run(2, "--check")
+	require.Contains(t, message, outdated)
+	require.Contains(t, message, missing)
+	content, err := os.ReadFile(outdated)
+	require.NoError(t, err)
+	require.Equal(t, "old", string(content))
+	require.NoFileExists(t, missing)
+	require.Contains(t, run(1, "--check", "-d"), "--dry-run")
+
+	require.NoError(t, os.Mkdir(missing, 0o755))
+	message = run(1, "--check")
+	require.Contains(t, message, outdated)
+	require.Contains(t, message, missing)
+
+	require.NoError(t, os.WriteFile(filepath.Join(second, "values.yaml"), []byte("bad: ["), 0o644))
+	run(0, "--check", "-o", "docs.md", "-g", first)
+	message = run(1, "--check")
+	require.Contains(t, message, second)
+	require.Contains(t, message, outdated)
+	require.Contains(t, run(1, "--check", "-g", second), second)
+	require.Contains(t, run(1, "--check", "-g", first, "-x"), "values without documentation")
+	require.Contains(t, run(1, "--check", "-g", first+",absent"), "absent")
+}
+
 func TestVersionFooter(t *testing.T) {
 	t.Setenv("HELM_DOCS_SKIP_VERSION_FOOTER", "")
 	previousVersion := version
