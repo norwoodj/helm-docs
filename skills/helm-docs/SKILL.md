@@ -121,7 +121,7 @@ storageClass: ""
 
 Strict mode (`-x` / `--documentation-strict-mode`) has important caveats:
 
-- `-x` validates **only legacy named comments (`# path.to.key --`)**, not new-style `# --` comments.
+- `-x` accepts `# -- Description` directly above a key and legacy named comments (`# path.to.key -- Description`).
 - `-x` checks every mapping key, including intermediate parent maps and mapping keys inside list items (using dot-joined paths such as `ports.[0].name`), even when a parent map has a comment.
 - When undocumented values are found, `helm-docs -x` logs a `WARN` (`values without documentation: ...`), skips that chart, and **exits `0`**; always check stderr.
 - `-x` validates all charts discovered under `-c`, even when `-g` selects a subset.
@@ -165,7 +165,7 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `-i`, `--ignore-file` | `.helmdocsignore` | Ignore file excluding chart directories or `Chart.yaml` files |
 | `--skip-footer-version` | `false` | Keep the project link without the version number unless `--skip-version-footer` hides the footer |
 | `--skip-version-footer` | `false` | Omit the `helm-docs` version footer in the default template |
-| `-x`, `--documentation-strict-mode` | `false` | Skip charts with undocumented legacy-comment values and log a warning |
+| `-x`, `--documentation-strict-mode` | `false` | Skip charts with undocumented values and log a warning |
 | `-y`, `--documentation-strict-ignore-absent` | `service.type,image.repository,image.tag` | Exact paths exempt from `-x` |
 | `-z`, `--documentation-strict-ignore-absent-regex` | `.*service\.type,.*image\.repository,.*image\.tag` | Regexes exempt from `-x` |
 
@@ -185,5 +185,5 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `### <Title>` missing from README | Malformed `@extra`, or custom template omits `chart.extras` | Check stderr for malformed/duplicate `@extra` and call `{{ template "chart.extras" . }}` |
 | Value description lost or trailing `@extra` text leaks into `Description` | Physical blank line inside `@extra`, or standalone `@extra` placed between keys above `# --` | Use bare `#` inside `@extra`; move standalone `@extra` blocks to the end of `values.yaml` |
 | Undocumented leaf keys vanished from Values table | Parent map or list was given a description | Document each child leaf you want listed, or remove the parent comment |
-| `-x` reports every key undocumented despite `# --` comments | `-x` checks only legacy `# path.to.key --` comments and exits `0` after warning | Use `# path.to.key --` comments with `-x`, or exempt paths with `-y`/`-z`/`# @ignored` |
+| `-x` reports a child key despite a `# --` comment on its parent | Strict mode checks each key independently | Document the child or exempt its path with `-y` or `-z` |
 | Command exits `0` with no changes or an empty README | Chart skipped (strict mode, duplicate `@extra`, wrong `-g`, YAML error) or loaded templates have no body | Check stderr `WARN` lines, match `-g` to `-c`, and ensure one template has a body |

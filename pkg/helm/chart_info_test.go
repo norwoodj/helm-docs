@@ -97,6 +97,28 @@ func (suite *ChartParsingTestSuite) TestFullyDocumentedChartStrictModeOn() {
 	suite.NoError(err)
 }
 
+func (suite *ChartParsingTestSuite) TestStrictModeChecksEachKeyForDocumentation() {
+	dir := suite.writeChart("apiVersion: v2\nname: strict\nversion: 0.1.0\n", `
+# -- Server settings
+server:
+  # -- (int) Listening port
+  # @default -- 8080
+  port: 8080
+  # server.host -- Bind address
+  host: localhost
+  # @extra -- Examples
+  # -- This belongs to the extra section
+  enabled: true
+client:
+  # -- Request timeout
+  timeout: 10
+  # -- (string)
+  token: ""
+`)
+	_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
+	suite.EqualError(err, "values without documentation: \nserver.enabled\nclient\nclient.token")
+}
+
 func (suite *ChartParsingTestSuite) TestExtraSectionsWithDescriptionAndDefault() {
 	chartPath := filepath.Join("test-fixtures", "extra-sections")
 	info, err := helm.ParseChartInformation(chartPath, helm.ChartValuesDocumentationParsingConfig{})

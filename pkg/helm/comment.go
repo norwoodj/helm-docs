@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	log "github.com/sirupsen/logrus"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -55,7 +56,28 @@ func splitValueDescriptionLine(line string) (string, string, bool) {
 	return "", "", false
 }
 
+// ParseNodeComment parses a YAML node's leading # -- comment and logs annotation
+// warnings. It returns the zero value for nil nodes and legacy named comments.
+func ParseNodeComment(node *yaml.Node) ChartValueDescription {
+	return parseNodeComment(node, true)
+}
+
+func parseNodeComment(node *yaml.Node, warn bool) ChartValueDescription {
+	if node == nil || !strings.Contains(node.HeadComment, PrefixComment) {
+		return ChartValueDescription{}
+	}
+	key, description := parseComment(strings.Split(node.HeadComment, "\n"), warn)
+	if key != "" {
+		return ChartValueDescription{}
+	}
+	return description
+}
+
 func ParseComment(commentLines []string) (string, ChartValueDescription) {
+	return parseComment(commentLines, true)
+}
+
+func parseComment(commentLines []string, warn bool) (string, ChartValueDescription) {
 	var valueKey string
 	var c ChartValueDescription
 	docStartIdx := -1
@@ -95,11 +117,11 @@ func ParseComment(commentLines []string) (string, ChartValueDescription) {
 		}
 	}
 	if lastIndex > 0 {
-		if prefixCount > 1 {
+		if warn && prefixCount > 1 {
 			log.Warnf("Multiple '# --' lines found in the same comment block; discarding earlier description lines before %q", strings.TrimSpace(commentLines[lastIndex]))
 		}
 		// If there's a non-zero last index, consider that alone.
-		return ParseComment(commentLines[lastIndex:])
+		return parseComment(commentLines[lastIndex:], warn)
 	}
 
 	for i := range commentLines {
@@ -156,7 +178,7 @@ func ParseComment(commentLines []string) (string, ChartValueDescription) {
 			continue
 		}
 
-		if !isRaw {
+		if warn && !isRaw {
 			if tagMatch := malformedValueTagRegex.FindStringSubmatch(line); len(tagMatch) > 1 {
 				log.Warnf("Malformed @%s annotation line %q; expected '# @%s -- <value>'", tagMatch[1], strings.TrimSpace(line), tagMatch[1])
 			}
