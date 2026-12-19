@@ -230,6 +230,14 @@ specifying a missing custom values file with `-f` is an error. Use `--check` and
 Use the same chart paths for `-g` as for normal generation. Include the search root in each path, for example
 `helm-docs --check -c charts -g charts/myapp`. With an absolute search root, use absolute chart paths.
 
+If CI sets the chart version with `helm package --version`, pass the same version to `helm-docs --chart-version`.
+This updates the version badge and `.Version` in custom templates without editing `Chart.yaml`.
+The flag requires exactly one selected chart. Use `-g` to select one when the search finds several.
+
+```bash
+helm-docs -g charts/myapp --chart-version 0.5.3
+```
+
 ### Using docker
 
 You can mount a directory with charts under `/helm-docs` within the container.

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Masterminds/semver/v3"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -107,11 +108,11 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 	documentationInfoByChartPathMu := &sync.Mutex{}
 
 	// Parse all charts for dependency lookup. Strict validation applies after chart selection.
-	check := viper.GetBool("check")
+	requireValidTargets := viper.GetBool("check") || viper.IsSet("chart-version")
 	selected := viper.GetStringSlice("chart-to-generate")
 	// Explicit targets stay missing until discovery finds and parses them.
 	checkErrors := make(map[string]error)
-	if check {
+	if requireValidTargets {
 		for _, chartPath := range selected {
 			checkErrors[chartPath] = fmt.Errorf("chart not found: %s", chartPath)
 		}
@@ -124,7 +125,7 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 		defer documentationInfoByChartPathMu.Unlock()
 		if err != nil {
 			_, requested := checkErrors[chartPath]
-			if check && (requested || (len(selected) == 0 && !missingDefaultLibraryValues(info, err))) {
+			if requireValidTargets && (requested || (len(selected) == 0 && !missingDefaultLibraryValues(info, err))) {
 				checkErrors[chartPath] = fmt.Errorf("parsing chart %s: %w", chartPath, err)
 				return
 			}
@@ -178,6 +179,15 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 
 	documentDependencyValues := viper.GetBool("document-dependency-values")
 	documentationInfoToGenerate := getChartToGenerate(documentationInfoByChartPath)
+	chartVersion := viper.GetString("chart-version")
+	if viper.IsSet("chart-version") {
+		if _, err := semver.NewVersion(chartVersion); err != nil {
+			return fmt.Errorf("invalid --chart-version %q: %w", chartVersion, err)
+		}
+		if len(documentationInfoToGenerate) != 1 {
+			return fmt.Errorf("--chart-version requires exactly one selected chart, got %d", len(documentationInfoToGenerate))
+		}
+	}
 
 	config, err := getDocumentationParsingConfigFromArgs()
 	if err != nil {
@@ -201,6 +211,9 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 			}
 		}
 		if err == nil {
+			if chartVersion != "" {
+				info.Version = chartVersion
+			}
 			err = document.GenerateDocumentation(info, chartSearchRoot, templateFiles, dryRun, version, badgeStyle, dependencyValues, skipVersionFooter)
 		}
 		if err != nil {
@@ -241,7 +254,7 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	}
 
 	documentationInfoByChartPath, err := readDocumentationInfoByChartPath(chartSearchRoot, parallelism)
-	if documentationInfoByChartPath == nil {
+	if documentationInfoByChartPath == nil || (err != nil && viper.IsSet("chart-version")) {
 		return err
 	}
 
