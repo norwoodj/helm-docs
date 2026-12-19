@@ -312,7 +312,7 @@ can be used as well:
 | chart.kubeVersion                    | The _kubeVersion_ field from the chart's `Chart.yaml` file |
 | chart.kubeVersionLine                | A text line stating the required Kubernetes version for the chart |~~~~
 | chart.requirementsHeader             | The heading for the chart requirements section |
-| chart.requirementsTable              | A table of the chart's required sub-charts |
+| chart.requirementsTable              | A table of the chart's dependencies. At the template root, `.HasConditionColumn` is true if at least one dependency declares a `condition`. Inside `range .Dependencies`, `.Condition` holds the current dependency's raw condition string. |
 | chart.requirementsSection            | A section headed by the requirementsHeader from above containing the kubeVersionLine and/or the requirementsTable from above or "" if there are no requirements |
 | chart.valuesHeader                   | The heading for the chart values section |
 | chart.valuesTableMd                  | A table of the chart's values parsed from the `values.yaml` file (see below) |
