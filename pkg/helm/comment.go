@@ -17,7 +17,7 @@ const (
 // keys like `"foo -- bar"` and inline flags like `--debug` in descriptions both parse intact.
 func splitValueDescriptionLine(line string) (string, string, bool) {
 	trimmed := strings.TrimLeft(line, " \t")
-	if !strings.HasPrefix(trimmed, "#") {
+	if !strings.HasPrefix(trimmed, "#") || schemaAnnotationRegex.MatchString(trimmed) {
 		return "", "", false
 	}
 	afterHash := trimmed[1:]
@@ -71,6 +71,26 @@ func parseNodeComment(node *yaml.Node, warn bool) ChartValueDescription {
 		return ChartValueDescription{}
 	}
 	return description
+}
+
+// ParseStandaloneSection returns the section from a node's leading comments
+// when it has no description. Named descriptions belong to their own key.
+func ParseStandaloneSection(node *yaml.Node) string {
+	if node == nil || !strings.Contains(node.HeadComment, "@section") {
+		return ""
+	}
+	var section string
+	for line := range strings.SplitSeq(node.HeadComment, "\n") {
+		if extraRegex.MatchString(line) {
+			break
+		}
+		if match := sectionRegex.FindStringSubmatch(line); match != nil {
+			section = match[1]
+		} else if _, _, ok := splitValueDescriptionLine(line); ok {
+			return ""
+		}
+	}
+	return section
 }
 
 func ParseComment(commentLines []string) (string, ChartValueDescription) {
@@ -148,7 +168,7 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 	var isRaw = false
 
 	for _, line := range commentLines[docStartIdx+1:] {
-		if !isRaw && strings.HasPrefix(strings.TrimLeft(line, " \t"), "##") {
+		if !isRaw && (strings.HasPrefix(strings.TrimLeft(line, " \t"), "##") || schemaAnnotationRegex.MatchString(line)) {
 			continue
 		}
 

@@ -10,13 +10,10 @@ import (
 	"helm.sh/helm/v4/pkg/ignore"
 )
 
-var defaultIgnore = map[string]bool{
-	".git": true,
-}
-
 type IgnoreContext struct {
 	rules       *ignore.Rules
 	relativeDir string
+	nested      bool
 }
 
 func parseIgnoreFilePathToRules(filename string) (*ignore.Rules, error) {
@@ -41,41 +38,47 @@ func parseIgnoreFilePathToRules(filename string) (*ignore.Rules, error) {
 }
 
 func NewIgnoreContext(ignoreFilename string) IgnoreContext {
-	gitRepositoryRoot, err := FindGitRepositoryRoot()
-
-	// If we got an error reading the repository root, then let's try for a ignore file in this directory
+	root, err := FindGitRepositoryRoot()
 	if err != nil {
-		ignoreRules, err := parseIgnoreFilePathToRules(ignoreFilename)
-
+		root, err = os.Getwd()
 		if err != nil {
 			log.Warnf("Using empty ignore rules due to error: %s", err)
 			return IgnoreContext{rules: ignore.Empty()}
 		}
-
-		absoluteWorkingDir, _ := filepath.Abs(".")
-		return IgnoreContext{rules: ignoreRules, relativeDir: absoluteWorkingDir}
+		if physical, err := filepath.EvalSymlinks(root); err == nil {
+			root = physical
+		}
+	}
+	if !filepath.IsAbs(ignoreFilename) {
+		ignoreFilename = filepath.Join(root, ignoreFilename)
 	}
 
-	// Otherwise, let's look for a ignore file at the repository root and parse it, storing that files are ignored relative
-	// to that directory
-	ignoreRules, err := parseIgnoreFilePathToRules(filepath.Join(gitRepositoryRoot, ignoreFilename))
-
+	ignoreRules, err := parseIgnoreFilePathToRules(ignoreFilename)
 	if err != nil {
 		log.Warnf("Using empty ignore rules due to error: %s", err)
-		return IgnoreContext{rules: ignore.Empty()}
+		ignoreRules = ignore.Empty()
 	}
-
-	return IgnoreContext{rules: ignoreRules, relativeDir: gitRepositoryRoot}
+	ignoreDir := filepath.Dir(ignoreFilename)
+	if physical, err := filepath.EvalSymlinks(ignoreDir); err == nil {
+		ignoreDir = physical
+	}
+	// A root-level ignore file can also filter charts in an external search root.
+	rel, err := filepath.Rel(root, ignoreDir)
+	return IgnoreContext{
+		nested:      err == nil && rel != "." && filepath.IsLocal(rel),
+		rules:       ignoreRules,
+		relativeDir: ignoreDir,
+	}
 }
 
-// MatchRoot keeps repository-relative aliases in ignore patterns even when
-// the path to the repository itself goes through a symlink.
+// MatchRoot preserves aliases below the ignore directory even when the
+// path to that directory goes through a symlink.
 func (i IgnoreContext) MatchRoot(root, resolved string) string {
 	if rel, err := filepath.Rel(i.relativeDir, root); err == nil && filepath.IsLocal(rel) {
 		return root
 	}
-	// Git reports the physical repository root. Find its spelling in the
-	// caller's path before falling back to a link directly into a subdirectory.
+	// Find the ignore directory in the caller's path before falling back
+	// to a link directly into a subdirectory.
 	for dir := filepath.Dir(root); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if physical, err := filepath.EvalSymlinks(dir); err == nil && physical == i.relativeDir {
 			rel, err := filepath.Rel(dir, root)
@@ -88,11 +91,13 @@ func (i IgnoreContext) MatchRoot(root, resolved string) string {
 }
 
 func (i IgnoreContext) ShouldIgnore(path string, fi os.FileInfo) bool {
-	pathRelativeToIgnoreFile, err := filepath.Rel(i.relativeDir, path)
-
-	if err != nil {
+	if fi.IsDir() && fi.Name() == ".git" {
+		return true
+	}
+	rel, err := filepath.Rel(i.relativeDir, path)
+	if err != nil || (i.nested && !filepath.IsLocal(rel)) {
 		return false
 	}
 
-	return i.rules.Ignore(pathRelativeToIgnoreFile, fi) || defaultIgnore[pathRelativeToIgnoreFile]
+	return i.rules.Ignore(rel, fi)
 }
