@@ -388,6 +388,7 @@ func TestRequireTemplateFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(shared, []byte("shared "), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(first, "local.gotmpl"), []byte("local"), 0o644))
 	require.ErrorContains(t, run(args...), filepath.Join(second, "local.gotmpl"))
+	require.ErrorContains(t, run(append(args, "--skip-missing-templates")...), filepath.Join(second, "local.gotmpl"))
 	doc, err := os.ReadFile(existing)
 	require.NoError(t, err)
 	require.Equal(t, "original", string(doc))
@@ -399,4 +400,20 @@ func TestRequireTemplateFiles(t *testing.T) {
 	doc, err = os.ReadFile(existing)
 	require.NoError(t, err)
 	require.Contains(t, string(doc), "shared # skip-version-footer")
+
+	require.NoError(t, os.WriteFile(shared, []byte(`{{ block "readme" . }}shared{{ end }}`), 0o644))
+	override := filepath.Join(first, "README.md.gotmpl")
+	require.NoError(t, os.WriteFile(override, []byte(`{{ define "readme" }}custom{{ end }}`), 0o644))
+	require.NoError(t, run("--skip-missing-templates", "-t", "./shared.gotmpl", "-t", "README.md.gotmpl"))
+	doc, err = os.ReadFile(filepath.Join(first, "README.md"))
+	require.NoError(t, err)
+	require.Equal(t, "custom\n", string(doc))
+	doc, err = os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Equal(t, "shared\n", string(doc))
+
+	require.NoError(t, run("--skip-missing-templates", "-t", "missing.gotmpl"))
+	doc, err = os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "# skip-version-footer")
 }

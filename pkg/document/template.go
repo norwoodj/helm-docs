@@ -461,7 +461,7 @@ func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFi
 			if viper.GetBool("require-template-files") {
 				return nil, fmt.Errorf("missing required template file: %w", err)
 			}
-			log.Debugf("Did not find template file %s for chart %s, using default template", templateFile, chartDirectory)
+			log.Debugf("Did not find template file %s for chart %s", templateFile, chartDirectory)
 
 			templateNotFound = true
 			continue
@@ -470,7 +470,11 @@ func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFi
 		templateFilesForChart = append(templateFilesForChart, fullTemplatePath)
 	}
 
-	log.Debugf("Using template files %s for chart %s", templateFiles, chartDirectory)
+	if len(templateFilesForChart) > 0 && viper.GetBool("skip-missing-templates") {
+		templateNotFound = false
+	}
+
+	log.Debugf("Using template files %s for chart %s", templateFilesForChart, chartDirectory)
 	allTemplateContents := make([]string, 0, len(templateFilesForChart))
 	for _, templateFileForChart := range templateFilesForChart {
 		templateContents, err := os.ReadFile(templateFileForChart)

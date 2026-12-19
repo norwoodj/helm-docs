@@ -5,6 +5,7 @@
 - Expose `Chart.yaml` annotations as `.Annotations` in custom templates ([#287](https://github.com/norwoodj/helm-docs/issues/287)).
 - Add `--check` to report missing or outdated documentation without writing files. It exits `0` when all selected files match, `2` for differences, and `1` for errors ([#143](https://github.com/norwoodj/helm-docs/issues/143)).
 - Add `--require-template-files` to skip charts with missing templates and exit nonzero after processing the other charts ([#226](https://github.com/norwoodj/helm-docs/issues/226)).
+- Add `--skip-missing-templates` to support shared README templates with optional per-chart overrides ([#78](https://github.com/norwoodj/helm-docs/issues/78)).
 - Add `--inherit-sections` to group values under the nearest parent `@section`, including parents with only a section tag ([#264](https://github.com/norwoodj/helm-docs/issues/264)).
 - Include locally vendored OCI and HTTP(S) dependencies in `--document-dependency-values` when a single chart directory or archive matches the declared name and version constraint ([#163](https://github.com/norwoodj/helm-docs/issues/163)).
 - Expose `.Condition` on entries in `.Dependencies` and show a Condition column in Requirements when any dependency declares one ([#174](https://github.com/norwoodj/helm-docs/issues/174)).

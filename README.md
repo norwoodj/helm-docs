@@ -288,7 +288,16 @@ is the [_templates.gotmpl file in that directory](./example-charts/_templates.go
 each chart directory.
 
 By default, helm-docs appends the built-in template to the files it finds if any template is missing.
+
+To share a README across charts and allow optional overrides, run
+`helm-docs --skip-missing-templates -t ./shared.gotmpl -t README.md.gotmpl`.
+For example, put `{{ block "readme" . }}Shared README{{ end }}` in `shared.gotmpl` and
+`{{ define "readme" }}Custom README{{ end }}` in a chart's `README.md.gotmpl`.
+Charts without a local file render only the shared README. If all requested files are missing for a chart,
+helm-docs uses the built-in template.
+
 Use `--require-template-files` to require every `-t` file, or `README.md.gotmpl` when `-t` is omitted.
+This takes precedence over `--skip-missing-templates`.
 If a file is missing, helm-docs skips writing that chart's README, finishes the other charts, and exits nonzero.
 
 Custom templates can read the `annotations` map from `Chart.yaml` as `.Annotations`.
