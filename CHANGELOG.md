@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Skip standalone `# @schema` annotations in both legacy and new-style value descriptions while preserving them in `@raw` and `@extra` blocks ([#365](https://github.com/norwoodj/helm-docs/issues/365)).
 - Recognize `# --` descriptions directly above YAML keys in strict mode ([#228](https://github.com/norwoodj/helm-docs/issues/228)).
 - Generate a README without a Values section when `values.yaml` contains an empty YAML document, including one with comments or an explicit `...` end marker ([#152](https://github.com/norwoodj/helm-docs/issues/152)).
 - Ignore `##` lines in value descriptions again, except inside `@raw` blocks ([#148](https://github.com/norwoodj/helm-docs/issues/148)).
