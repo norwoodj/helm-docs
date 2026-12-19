@@ -2,6 +2,7 @@
 
 ### Features
 
+- Expose `Chart.yaml` annotations as `.Annotations` in custom templates ([#287](https://github.com/norwoodj/helm-docs/issues/287)).
 - Expose `.Condition` on entries in `.Dependencies` and show a Condition column in Requirements when any dependency declares one ([#174](https://github.com/norwoodj/helm-docs/issues/174)).
 - Add `.MultilineDefault` to optionally render multiline `@notationType` defaults and auto-generated non-empty JSON objects or arrays across multiple lines in a single Markdown table cell when overriding `chart.valueDefaultColumnRenderMd`. This requires a Markdown renderer that supports inline HTML ([#310](https://github.com/norwoodj/helm-docs/pull/310), @adutra).
 - Add a single-line `# @example -- <text>` annotation after a value description in `values.yaml`. Markdown and HTML values tables show the `Example` column only when at least one displayed row has an example ([#298](https://github.com/norwoodj/helm-docs/issues/298), [#313](https://github.com/norwoodj/helm-docs/pull/313), @lewismc).
@@ -10,6 +11,7 @@
 
 ### Fixes
 
+- Exit with a nonzero status when `-x` finds undocumented keys in selected charts and still generate documentation for valid charts ([#169](https://github.com/norwoodj/helm-docs/issues/169)).
 - Skip standalone `# @schema` annotations in both legacy and new-style value descriptions while preserving them in `@raw` and `@extra` blocks ([#365](https://github.com/norwoodj/helm-docs/issues/365)).
 - Recognize `# --` descriptions directly above YAML keys in strict mode ([#228](https://github.com/norwoodj/helm-docs/issues/228)).
 - Generate a README without a Values section when `values.yaml` contains an empty YAML document, including one with comments or an explicit `...` end marker ([#152](https://github.com/norwoodj/helm-docs/issues/152)).

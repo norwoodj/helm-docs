@@ -271,6 +271,10 @@ each chart directory.
 If any of the specified template files is not found for a chart (you'll notice most of the example charts do not have a README.md.gotmpl)
 file, then the internal default template is used instead.
 
+Custom templates can read the `annotations` map from `Chart.yaml` as `.Annotations`.
+Use `{{ index .Annotations "chart.kubee/status" }}` for keys containing dots or slashes.
+If the key or the entire map is missing, `index` returns an empty string.
+
 In addition to extra defined templates you specify in these template files, there are quite a few built-in templates that
 can be used as well:
 
@@ -679,7 +683,8 @@ For a more concrete examples on how to do these custom rendering, see [example h
 
 Strict mode checks each YAML mapping key independently, including parent keys and keys inside list items.
 Document each key with `# -- Description` directly above it or a legacy `# path.to.key -- Description` comment.
-When validation passes, `helm-docs -x` proceeds to write the README files; add `-d` (`--dry-run`) for a read-only check.
+`helm-docs -x` skips charts with undocumented keys, writes READMEs for valid charts, and exits nonzero if any selected chart fails.
+Use `-g` to limit validation and generation to specific charts. Add `-d` (`--dry-run`) for a read-only check.
 
 By default, this option is turned off:
 
@@ -694,7 +699,7 @@ but you can use the `-x` flag to turn it on:
 ```shell
 helm-docs -x -c  example-charts/helm-3
 INFO[2023-06-29T07:55:12-07:00] Found Chart directories [.]
-WARN[2023-06-29T07:55:12-07:00] Error parsing information for chart ., skipping: values without documentation:
+Error: chart example-charts/helm-3: values without documentation:
 controller
 controller.name
 controller.image
@@ -722,7 +727,7 @@ Multiple regexp can be passed, as in the following example:
 ```shell
 helm-docs -x -z="controller.image.*" -z="controller.service.*"  -z="controller.extraVolumes.*"  -c  example-charts/helm-3
 INFO[2023-06-29T08:21:04-07:00] Found Chart directories [.]
-WARN[2023-06-29T08:21:04-07:00] Error parsing information for chart ., skipping: values without documentation:
+Error: chart example-charts/helm-3: values without documentation:
 controller
 controller.name
 controller.livenessProbe.httpGet
@@ -735,7 +740,7 @@ It is also possible to ignore specific errors using the `-y` argument. Note that
 ```shell
 helm-docs -x -y="controller.name" -y="controller.service"  -c  example-charts/helm-3
 INFO[2023-06-29T08:23:40-07:00] Found Chart directories [.]
-WARN[2023-06-29T08:23:40-07:00] Error parsing information for chart ., skipping: values without documentation:
+Error: chart example-charts/helm-3: values without documentation:
 controller
 controller.image
 controller.extraVolumes.[0].name
