@@ -260,6 +260,58 @@ func TestStrictModeChartSelection(t *testing.T) {
 	require.FileExists(t, filepath.Join(missing, "README.md"))
 }
 
+func TestChartVersion(t *testing.T) {
+	t.Setenv("HELM_DOCS_CHART_VERSION", "")
+	root := t.TempDir()
+	child := filepath.Join(root, "charts", "child")
+	require.NoError(t, os.MkdirAll(child, 0o755))
+	const metadata = `apiVersion: v2
+name: parent
+version: 0.0.0
+appVersion: 3.0.0
+dependencies:
+  - {name: child, version: "1.x"}
+`
+	chart := filepath.Join(root, "Chart.yaml")
+	require.NoError(t, os.WriteFile(chart, []byte(metadata), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(child, "Chart.yaml"), []byte("name: child\nversion: 1.2.3\n"), 0o644))
+	for _, dir := range []string{root, child} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte("{}"), 0o644))
+	}
+	template := `{{ .Version }} / {{ .AppVersion }} / {{ (index .Dependencies 0).Version }}
+{{ template "chart.versionBadge" . }}`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "README.md.gotmpl"), []byte(template), 0o644))
+
+	run := func(args ...string) error {
+		t.Helper()
+		defer viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		return cmd.Execute()
+	}
+	require.ErrorContains(t, run("--chart-version", "0.5.3"), "got 2")
+	require.ErrorContains(t, run("--chart-version", "0.5.3", "-g", root+",missing"), "chart not found")
+	require.ErrorContains(t, run("--chart-version", "0.5.3", "-g", "missing"), "chart not found")
+	require.ErrorContains(t, run("--chart-version", "invalid", "-g", root), "--chart-version")
+	require.ErrorContains(t, run("--chart-version=", "-g", root), "--chart-version")
+	require.NoError(t, os.WriteFile(filepath.Join(child, "values.yaml"), []byte("bad: ["), 0o644))
+	require.ErrorContains(t, run("--chart-version", "0.5.3"), "parsing chart")
+	readme := filepath.Join(root, "README.md")
+	require.NoFileExists(t, readme)
+	require.NoFileExists(t, filepath.Join(child, "README.md"))
+
+	require.NoError(t, run("--chart-version", "v0.5.3-rc.1", "-g", root))
+	doc, err := os.ReadFile(readme)
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "v0.5.3-rc.1 / 3.0.0 / 1.x")
+	require.Contains(t, string(doc), "![Version: v0.5.3-rc.1]")
+	require.NoFileExists(t, filepath.Join(child, "README.md"))
+	source, err := os.ReadFile(chart)
+	require.NoError(t, err)
+	require.Equal(t, metadata, string(source))
+}
+
 func TestResolveVersion(t *testing.T) {
 	require.Equal(t, "1.2.3", resolveVersion("1.2.3", "v1.2.4"))
 	require.Equal(t, "1.2.4", resolveVersion("", "v1.2.4"))
