@@ -2,6 +2,7 @@
 
 ### Features
 
+- Add `--include-ignored-values` to document values marked with `@ignore` or `@ignored` ([#345](https://github.com/norwoodj/helm-docs/issues/345)).
 - Add `--chart-version` to override the version shown in documentation for a single selected chart ([#335](https://github.com/norwoodj/helm-docs/issues/335)).
 - Expose `Chart.yaml` annotations as `.Annotations` in custom templates ([#287](https://github.com/norwoodj/helm-docs/issues/287)).
 - Add `--check` to report missing or outdated documentation without writing files. It exits `0` when all selected files match, `2` for differences, and `1` for errors ([#143](https://github.com/norwoodj/helm-docs/issues/143)).

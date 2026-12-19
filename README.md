@@ -608,14 +608,25 @@ foo:
 ```
 
 See [here](./example-charts/custom-template/values.yaml) for an example.
+
 ### Ignoring values
-In cases you would like to ignore certain values, you can mark it with @ignored tag:
+
+Mark a value with `@ignore` or `@ignored` to hide it and its children by default.
 
 ```yaml
 # @ignored
 service:
   port: 8080
 ```
+
+Use `-o` to write the internal document alongside the public README.
+
+```sh
+helm-docs
+helm-docs --include-ignored-values -o README.internal.md
+```
+
+`HELM_DOCS_INCLUDE_IGNORED_VALUES=true` also enables the flag. Strict mode checks included values as usual.
 
 ### Spaces and Dots in keys
 In the old-style comment, if a key name contains any "." or " " characters, that section of the path must be quoted in
