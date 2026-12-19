@@ -178,14 +178,11 @@ func getRequirementsTableTemplates() string {
 	requirementsSectionBuilder.WriteString("{{ end }}")
 
 	requirementsSectionBuilder.WriteString(`{{ define "chart.requirementsTable" }}`)
-	requirementsSectionBuilder.WriteString("| Repository | Name | Version |\n")
-	requirementsSectionBuilder.WriteString("|------------|------|---------|")
+	requirementsSectionBuilder.WriteString("| Repository | Name | Version |{{ if .HasConditionColumn }} Condition |{{ end }}\n")
+	requirementsSectionBuilder.WriteString("|------------|------|---------|{{ if .HasConditionColumn }}-----------|{{ end }}")
 	requirementsSectionBuilder.WriteString("  {{- range .Dependencies }}")
-	requirementsSectionBuilder.WriteString("    {{- if .Alias }}")
-	requirementsSectionBuilder.WriteString("\n| {{ .Repository }} | {{ .Alias }}({{ .Name }}) | {{ .Version }} |")
-	requirementsSectionBuilder.WriteString("    {{- else }}")
-	requirementsSectionBuilder.WriteString("\n| {{ .Repository }} | {{ .Name }} | {{ .Version }} |")
-	requirementsSectionBuilder.WriteString("    {{- end }}")
+	requirementsSectionBuilder.WriteString("\n| {{ .Repository }} | {{ if .Alias }}{{ .Alias }}({{ .Name }}){{ else }}{{ .Name }}{{ end }} | {{ .Version }} |")
+	requirementsSectionBuilder.WriteString("{{ if $.HasConditionColumn }} {{ .Condition }} |{{ end }}")
 	requirementsSectionBuilder.WriteString("  {{- end }}")
 	requirementsSectionBuilder.WriteString("{{ end }}")
 
@@ -484,7 +481,6 @@ func getDocumentationTemplate(chartDirectory string, chartSearchRoot string, tem
 func getDocumentationTemplates(chartDirectory string, chartSearchRoot string, templateFiles []string, badgeStyle string) ([]string, error) {
 	documentationTemplate, err := getDocumentationTemplate(chartDirectory, chartSearchRoot, templateFiles)
 	if err != nil {
-		log.Errorf("Failed to read documentation template for chart %s: %s", chartDirectory, err)
 		return nil, err
 	}
 
