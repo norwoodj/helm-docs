@@ -121,6 +121,49 @@ Or install from source:
 go install github.com/norwoodj/helm-docs/cmd/helm-docs@latest
 ```
 
+### Debian packages and release verification
+
+Download the `.deb` for your architecture from [GitHub Releases](https://github.com/norwoodj/helm-docs/releases).
+The project lists no official APT repository. The example below uses Debian amd64.
+The same verification steps work for the `.tar.gz` and `.rpm` files listed in `checksums.txt`.
+
+```bash
+file=helm-docs_1.16.1_Linux_x86_64.deb
+gh release download v1.16.1 -R norwoodj/helm-docs -p "$file" -p checksums.txt -p checksums.txt.sig
+```
+
+`checksums.txt.sig` is a detached OpenPGP signature over the SHA-256 manifest `checksums.txt`. To verify it,
+get the v1.16.1 public key from John Norwood's GitHub account.
+
+```bash
+gh api users/norwoodj/gpg_keys --jq '.[] | select(.key_id == "7A86FD2D954253E2") | .raw_key' |
+  gpg --dearmor > release.gpg
+gpg --show-keys --fingerprint release.gpg
+```
+
+The repository's `.github/signature.asc` contains an older key. Check that the only primary key
+in `release.gpg` matches the
+[release key fingerprint](https://github.com/norwoodj/helm-docs/commit/40f1dcf583f48aeed079a39fcd84570e251c01c3)
+`57D1 20E2 6D60 F11E 5BFB 0B90 7A86 FD2D 9542 53E2`. Run `gpgv` only if you trust that key.
+
+```bash
+gpgv --keyring ./release.gpg checksums.txt.sig checksums.txt
+```
+
+Alternatively, verify the manifest's GitHub build attestation for the release tag.
+
+```bash
+gh attestation verify checksums.txt -R norwoodj/helm-docs --source-ref refs/tags/v1.16.1 \
+  --signer-workflow norwoodj/helm-docs/.github/workflows/release.yml
+```
+
+After either check succeeds, install the Debian package only if its SHA-256 digest and filename match the manifest.
+
+```bash
+sha256sum "$file" | grep -Fx -f - checksums.txt &&
+  sudo apt install "./$file"
+```
+
 ## Usage
 
 ### Pre-commit hook
