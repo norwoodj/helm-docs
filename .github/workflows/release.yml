@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag (must match the workflow ref, e.g. --ref v1.15.0)"
+        description: "Existing release tag (must match the workflow ref, e.g. --ref v1.17.0-rc1)"
         required: true
         type: string
 
@@ -29,8 +29,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release tag '${RELEASE_TAG}'. Expected a tag like v1.15.0."
+          if ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Invalid release tag '${RELEASE_TAG}'. Expected a tag like v1.17.0 or v1.17.0-rc1."
             exit 1
           fi
 
