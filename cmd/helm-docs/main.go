@@ -245,6 +245,15 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	if dryRun && viper.GetBool("check") {
 		return errors.New("--check and --dry-run cannot be used together")
 	}
+	if viper.IsSet("template-left-delimiter") != viper.IsSet("template-right-delimiter") {
+		return errors.New("--template-left-delimiter and --template-right-delimiter must be set together")
+	}
+	if viper.IsSet("template-left-delimiter") {
+		left, right := viper.GetString("template-left-delimiter"), viper.GetString("template-right-delimiter")
+		if strings.TrimSpace(left) == "" || strings.TrimSpace(right) == "" || left == right {
+			return errors.New("--template-left-delimiter and --template-right-delimiter must be non-blank and distinct")
+		}
+	}
 
 	parallelism := runtime.NumCPU() * 2
 

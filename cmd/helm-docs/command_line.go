@@ -56,6 +56,8 @@ func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cob
 	command.PersistentFlags().StringP("sort-sections-order", "r", document.FileSortOrder, fmt.Sprintf("order in which to sort the values sections (\"%s\" or \"%s\")", document.AlphaNumSortOrder, document.FileSortOrder))
 	command.PersistentFlags().Bool("inherit-sections", false, "group values under the nearest parent @section unless they specify their own")
 	command.PersistentFlags().StringSliceP("template-files", "t", []string{"README.md.gotmpl"}, "gotemplate file paths relative to each chart directory from which documentation will be generated")
+	command.PersistentFlags().String("template-left-delimiter", "{{", "opening delimiter for actions in template files (set with --template-right-delimiter)")
+	command.PersistentFlags().String("template-right-delimiter", "}}", "closing delimiter for actions in template files (set with --template-left-delimiter)")
 	command.PersistentFlags().Bool("require-template-files", false, "skip charts with missing template files and exit with a nonzero status")
 	command.PersistentFlags().Bool("skip-missing-templates", false, "use the built-in README only when all template files are missing")
 	command.PersistentFlags().StringP("badge-style", "b", "flat-square", "badge style to use for charts")
