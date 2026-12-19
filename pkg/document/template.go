@@ -441,7 +441,7 @@ func getHelmDocsVersionTemplates() string {
 	return versionSectionBuilder.String()
 }
 
-func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFiles []string) ([]string, error) {
+func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFiles []string) ([]string, bool, error) {
 	templateFilesForChart := make([]string, 0)
 
 	var templateNotFound bool
@@ -459,7 +459,7 @@ func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFi
 
 		if _, err := os.Stat(fullTemplatePath); os.IsNotExist(err) {
 			if viper.GetBool("require-template-files") {
-				return nil, fmt.Errorf("missing required template file: %w", err)
+				return nil, false, fmt.Errorf("missing required template file: %w", err)
 			}
 			log.Debugf("Did not find template file %s for chart %s, using default template", templateFile, chartDirectory)
 
@@ -475,16 +475,12 @@ func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFi
 	for _, templateFileForChart := range templateFilesForChart {
 		templateContents, err := os.ReadFile(templateFileForChart)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		allTemplateContents = append(allTemplateContents, string(templateContents))
 	}
 
-	if templateNotFound {
-		allTemplateContents = append(allTemplateContents, defaultDocumentationTemplate)
-	}
-
-	return allTemplateContents, nil
+	return allTemplateContents, templateNotFound, nil
 }
 
 func builtinTemplates(badgeStyle string) []string {
@@ -507,20 +503,27 @@ func builtinTemplates(badgeStyle string) []string {
 	}
 }
 
+// Parse into the shared set of named templates without replacing the document body.
+func appendTemplate(t *template.Template, content string) error {
+	part, err := t.New(t.Name()).Parse(content)
+	if err != nil {
+		return err
+	}
+	t.Root.Nodes = append(t.Root.Nodes, part.Root.Nodes...)
+	return nil
+}
+
 func parseTemplateFiles(t *template.Template, contents []string) error {
 	// Preserve whitespace trimming and variable scope across existing file boundaries.
 	if _, err := t.Parse(strings.Join(contents, "")); err == nil || len(contents) < 2 {
 		return err
 	}
 
-	// Separate parses let later files redefine blocks. Share named templates but
-	// keep each top-level body instead of replacing it with the next one.
+	// Separate parses let later files redefine blocks.
 	for _, content := range contents {
-		part, err := t.New(t.Name()).Parse(content)
-		if err != nil {
+		if err := appendTemplate(t, content); err != nil {
 			return err
 		}
-		t.Root.Nodes = append(t.Root.Nodes, part.Root.Nodes...)
 	}
 	return nil
 }
@@ -532,7 +535,7 @@ func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentatio
 		"include":                 includeFun(documentationTemplate),
 		"escapeMarkdownTableCell": markdownTableEscaper.Replace,
 	})
-	contents, err := readTemplateFiles(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles)
+	contents, useDefault, err := readTemplateFiles(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -543,8 +546,14 @@ func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentatio
 			return nil, err
 		}
 	}
+	documentationTemplate.Delims(viper.GetString("template-left-delimiter"), viper.GetString("template-right-delimiter"))
 	if err := parseTemplateFiles(documentationTemplate, contents); err != nil {
 		return nil, err
+	}
+	if useDefault {
+		if err := appendTemplate(documentationTemplate.Delims("", ""), defaultDocumentationTemplate); err != nil {
+			return nil, err
+		}
 	}
 
 	if len(templateFiles) > 0 && parse.IsEmptyTree(documentationTemplate.Root) {

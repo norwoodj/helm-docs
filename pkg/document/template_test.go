@@ -15,21 +15,23 @@ import (
 )
 
 func TestReadTemplateFiles(t *testing.T) {
-	tpl, err := readTemplateFiles(".", ".", []string{"testdata/nonexistent.md.gotmpl"})
+	contents, useDefault, err := readTemplateFiles(".", ".", []string{"testdata/nonexistent.md.gotmpl"})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{defaultDocumentationTemplate}, tpl)
+	assert.Empty(t, contents)
+	assert.True(t, useDefault)
 }
 
 func TestReadTemplateFiles_LoadDefaultOnNotFound(t *testing.T) {
-	tpl, err := readTemplateFiles(".", ".", []string{
+	contents, useDefault, err := readTemplateFiles(".", ".", []string{
 		"testdata/README.md.gotmpl",
 		"testdata/nonexistent.md.gotmpl",
 		"testdata/README2.md.gotmpl",
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"hello\n", "hello again\n", defaultDocumentationTemplate}, tpl)
+	assert.Equal(t, []string{"hello\n", "hello again\n"}, contents)
+	assert.True(t, useDefault)
 }
 
 func renderTemplates(t *testing.T, templates map[string]string, templateFiles []string) (string, error) {
@@ -61,6 +63,23 @@ func TestTemplateFileOverridesBlock(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "before[v2.3.4]after", out)
+}
+
+func TestCustomDelimitersWithBlockOverride(t *testing.T) {
+	viper.Set("template-left-delimiter", "<%")
+	viper.Set("template-right-delimiter", "%>")
+	t.Cleanup(viper.Reset)
+	out, err := renderTemplates(t, map[string]string{
+		"base.gotmpl":  `before[<% block "title" . %>default<% end %>]`,
+		"chart.gotmpl": `<% define "title" %>v<% include "chart.version" . %><% end %>after`,
+	}, []string{"./base.gotmpl", "./chart.gotmpl"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "before[v2.3.4]after", out)
+
+	out, err = renderTemplates(t, nil, []string{"missing.gotmpl"})
+	require.NoError(t, err)
+	assert.Contains(t, out, "![Version: 2.3.4]")
 }
 
 func TestDuplicateDefinitionsInOneTemplateFile(t *testing.T) {

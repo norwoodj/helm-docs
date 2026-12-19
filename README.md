@@ -390,6 +390,20 @@ Markdown isn't rendered inside HTML table cells. Use the `toHTML` function to co
 {{ template "chart.valuesSectionHtml" . }}
 ```
 
+### Custom template delimiters
+
+Run `helm-docs --template-left-delimiter='[[' --template-right-delimiter=']]'` to use `[[` and `]]` for
+helm-docs actions. In this `README.md.gotmpl`, helm-docs renders the chart heading and prints the Helm
+expression literally.
+
+```markdown
+[[ template "chart.header" . ]]
+The image comes from `{{ .Values.image }}`.
+```
+
+Set both delimiters together and use distinct, non-blank strings. The pair applies to every file loaded with
+`--template-files`. Built-in templates and the default README template always use `{{` and `}}`.
+
 ### Multi-line defaults in Markdown tables
 
 For renderers that allow inline HTML, add this override to your template to format non-empty

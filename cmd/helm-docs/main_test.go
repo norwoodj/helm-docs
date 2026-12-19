@@ -400,3 +400,40 @@ func TestRequireTemplateFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(doc), "shared # skip-version-footer")
 }
+
+func TestTemplateDelimiters(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.CopyFS(root, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	const shared = `[[ $name := include "chart.name" . ]]{{ .Values.image }}` + "\n\n"
+	const local = `[[- print "\n" $name ]]
+[[ define "chart.header" ]]# Custom [[ template "chart.version" . ]][[ end ]]`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "shared.gotmpl"), []byte(shared), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "local.gotmpl"), []byte(local), 0o600))
+
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs([]string{"-c", root, "--template-left-delimiter", "[[", "--template-right-delimiter", "]]",
+		"-t", "./shared.gotmpl", "-t", "missing.gotmpl", "-t", "local.gotmpl"})
+	require.NoError(t, cmd.Execute())
+	doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "{{ .Values.image }}\nskip-version-footer\n# Custom 0.1.0")
+	require.Contains(t, string(doc), "unit test for skipping the version footer")
+}
+
+func TestInvalidTemplateDelimiters(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	for _, flags := range [][]string{
+		{"--template-left-delimiter=[["},
+		{"--template-left-delimiter=[[", "--template-right-delimiter= "},
+		{"--template-left-delimiter=%%", "--template-right-delimiter=%%"},
+	} {
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, flags...))
+		require.ErrorContains(t, cmd.Execute(), "--template-left-delimiter and --template-right-delimiter")
+	}
+}
