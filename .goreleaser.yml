@@ -42,6 +42,8 @@ checksum:
   name_template: checksums.txt
 snapshot:
   version_template: "{{ .Tag }}-next"
+release:
+  prerelease: auto
 changelog:
   use: github-native
 
@@ -80,7 +82,7 @@ dockers_v2:
       - ghcr.io/{{ envOrDefault "GITHUB_REPOSITORY_OWNER" "norwoodj" | tolower }}/{{ .ProjectName }}
     tags:
       - '{{ if .IsSnapshot }}{{ .Version }}{{ else }}{{ .Tag }}{{ end }}'
-      - '{{ if not .IsSnapshot }}latest{{ end }}'
+      - '{{ if and (not .IsSnapshot) (eq .Prerelease "") }}latest{{ end }}'
     platforms:
       - linux/amd64
       - linux/arm64
