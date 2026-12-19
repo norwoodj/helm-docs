@@ -81,8 +81,10 @@ Add release notes under `## Unreleased` at the top of `CHANGELOG.md`.
 Keep the previous release heading below them so the script can build the
 comparison link. From the repository root, run `scripts/release vX.Y.Z`
 with a version newer than the last release. The script dates the notes in
-UTC and leaves an empty `## Unreleased` section. It updates the version in `plugin.yaml`, signs and commits
-`CHANGELOG.md` and `plugin.yaml`, then creates a local tag. Review both before pushing.
+UTC and leaves an empty `## Unreleased` section. It sets the version in
+`plugin.yaml` to `X.Y.Z` and both container image tags in `.pre-commit-hooks.yaml`
+to `vX.Y.Z`. It signs and commits all three files, then creates a local tag.
+Review the commit and tag before pushing.
 
 Pushing a release tag starts the release workflow. To publish an existing tag
 manually, set `tag` to its name and use it for both the workflow ref and the

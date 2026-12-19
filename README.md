@@ -172,13 +172,16 @@ repos:
 ```
 
 
-#### `helm-docs-container` Uses the container image of `helm-docs:latest`
+#### `helm-docs-container` Uses the container image from Docker Hub
+
+For both container hooks, replace `vX.Y.Z` with a release tag after `v1.16.1`.
+Each release pins the image to the same tag you specify in `rev`, including the leading `v`.
 
 ```yaml
 ---
 repos:
   - repo: https://github.com/norwoodj/helm-docs
-    rev:  ""
+    rev: vX.Y.Z
     hooks:
       - id: helm-docs-container
         args:
@@ -193,7 +196,7 @@ repos:
 ---
 repos:
   - repo: https://github.com/norwoodj/helm-docs
-    rev:  v1.15.1
+    rev: vX.Y.Z
     hooks:
       - id: helm-docs-container-github
         args:
@@ -202,25 +205,8 @@ repos:
 
 ```
 
-`rev` selects the version of the hook definition. By default, the hook runs `ghcr.io/norwoodj/helm-docs:latest`.
-
-#### To pin the `helm-docs` container to a specific tag, follow the example below:
-
-
-```yaml
----
-repos:
-  - repo: https://github.com/norwoodj/helm-docs
-    rev:  ""
-    hooks:
-      - id: helm-docs-container
-        entry: jnorwood/helm-docs:x.y.z
-        args:
-          # Make the tool search for charts only under the `charts` directory
-          - --chart-search-root=charts
-
-```
-
+For older hook definitions that use `latest`, override `entry` under the hook ID
+with `jnorwood/helm-docs:v1.16.1` or `ghcr.io/norwoodj/helm-docs:v1.16.1` to pin that image version.
 
 ### Running the binary directly
 

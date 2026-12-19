@@ -55,13 +55,31 @@ function main {
     cp -p plugin.yaml "$temp_dir/original-plugin"
     sed "s/^version: .*/version: ${release_version#v}/" plugin.yaml > "$temp_dir/plugin.yaml"
     grep -Fxq "version: ${release_version#v}" "$temp_dir/plugin.yaml"
+    cp -p .pre-commit-hooks.yaml "$temp_dir/original-hooks"
+    awk -v tag="$release_version" '
+        BEGIN {
+            hub = "  entry: jnorwood/helm-docs:"
+            ghcr = "  entry: ghcr.io/norwoodj/helm-docs:"
+        }
+        index($0, hub) == 1 { $0 = hub tag; hub_count++ }
+        index($0, ghcr) == 1 { $0 = ghcr tag; ghcr_count++ }
+        { print }
+        END {
+            if (hub_count != 1 || ghcr_count != 1) {
+                print "Expected one Docker Hub and one GHCR entry in .pre-commit-hooks.yaml" > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' .pre-commit-hooks.yaml > "$temp_dir/.pre-commit-hooks.yaml"
     mv "$temp_dir/CHANGELOG.md" CHANGELOG.md
 
     mv "$temp_dir/plugin.yaml" plugin.yaml &&
-        git commit -S -s -m "Release $release_version" -- CHANGELOG.md plugin.yaml || {
+        mv "$temp_dir/.pre-commit-hooks.yaml" .pre-commit-hooks.yaml &&
+        git commit -S -s -m "Release $release_version" -- CHANGELOG.md plugin.yaml .pre-commit-hooks.yaml || {
         status=$?
         mv "$temp_dir/original" CHANGELOG.md
         mv "$temp_dir/original-plugin" plugin.yaml
+        mv "$temp_dir/original-hooks" .pre-commit-hooks.yaml
         exit "$status"
     }
     git tag "$release_version" || {
