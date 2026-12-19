@@ -259,8 +259,13 @@ Rules are relative to the ignore file's directory. An ignore file in a subdirect
 For example, with `helm-docs -c app -i app/.helmdocsignore`, the rule `charts/app-portal` skips `app/charts/app-portal`.
 
 ## Generating Doc with Dependency values
-Umbrella Helm chart documentation can include dependency values with `document-dependency-values` flag.
-All dependency values will be merged into values of umbrella chart documentation.
+Use `-u` (`--document-dependency-values`) to include dependency values in the parent chart's Values table.
+Keys use the dependency alias or chart name as a prefix, except for global values.
+
+For OCI, HTTP, and HTTPS repositories, helm-docs looks for `charts/<name>/` or `charts/<name>-<version>.tgz`
+directly under the declaring chart. Exactly one local chart must match the declared name and version constraint
+(default `*`). helm-docs warns and skips unresolved dependencies without downloading charts.
+Archives use their packaged `values.yaml`. `-f` selects the values file for charts on disk.
 
 If you want to include dependency values, but don't want to generate doc for each dependency:
 * set `chart-search-root` parameter to directory that contains umbrella chart and all dependency charts.

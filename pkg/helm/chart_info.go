@@ -2,6 +2,7 @@ package helm
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,71 +94,16 @@ type ChartValuesDocumentationParsingConfig struct {
 	AllowedMissingValueRegexps []*regexp.Regexp
 }
 
-func getYamlFileContents(filename string) ([]byte, error) {
-	if _, err := os.Stat(filename); os.IsNotExist(err) {
-		return nil, err
-	}
-
-	yamlFileContents, err := os.ReadFile(filename)
-	if err != nil {
-		panic(err)
-	}
-
-	return []byte(strings.ReplaceAll(string(yamlFileContents), "\r\n", "\n")), nil
-}
-
-func isErrorInReadingNecessaryFile(filePath string, loadError error) bool {
-	if loadError != nil {
-		if os.IsNotExist(loadError) {
-			log.Warnf("Required chart file %s missing. Skipping documentation for chart", filePath)
-			return true
-		} else {
-			log.Warnf("Error occurred in reading chart file %s. Skipping documentation for chart", filePath)
-			return true
-		}
-	}
-
-	return false
-}
-
-func parseChartFile(chartDirectory string) (ChartMeta, error) {
-	chartYamlPath := filepath.Join(chartDirectory, "Chart.yaml")
-	chartMeta := ChartMeta{}
-	yamlFileContents, err := getYamlFileContents(chartYamlPath)
-
-	if isErrorInReadingNecessaryFile(chartYamlPath, err) {
-		return chartMeta, err
-	}
-
-	err = yaml.Unmarshal(yamlFileContents, &chartMeta)
-	return chartMeta, err
-}
-
 func requirementKey(requirement ChartRequirementsItem) string {
 	return fmt.Sprintf("%s/%s", requirement.Repository, requirement.Name)
 }
 
-func parseChartRequirementsFile(chartDirectory string, apiVersion string) (ChartRequirements, error) {
-	var requirementsPath string
-
-	if apiVersion == "v1" {
-		requirementsPath = filepath.Join(chartDirectory, "requirements.yaml")
-
-		if _, err := os.Stat(requirementsPath); os.IsNotExist(err) {
-			return ChartRequirements{Dependencies: []ChartRequirementsItem{}}, nil
-		}
-	} else {
-		requirementsPath = filepath.Join(chartDirectory, "Chart.yaml")
-	}
-
+func parseChartRequirements(yamlFileContents []byte) (ChartRequirements, error) {
 	chartRequirements := ChartRequirements{}
-	yamlFileContents, err := getYamlFileContents(requirementsPath)
-
-	if isErrorInReadingNecessaryFile(requirementsPath, err) {
-		return chartRequirements, err
+	if yamlFileContents == nil {
+		return ChartRequirements{Dependencies: []ChartRequirementsItem{}}, nil
 	}
-
-	err = yaml.Unmarshal(yamlFileContents, &chartRequirements)
+	err := yaml.Unmarshal(yamlFileContents, &chartRequirements)
 	if err != nil {
 		return chartRequirements, err
 	}
@@ -184,16 +130,9 @@ func removeIgnored(rootNode *yaml.Node, parentKind yaml.Kind) {
 	rootNode.Content = newContent
 }
 
-func parseChartValuesFile(chartDirectory string) (yaml.Node, error) {
-	valuesPath := filepath.Join(chartDirectory, viper.GetString("values-file"))
-	yamlFileContents, err := getYamlFileContents(valuesPath)
-
+func parseChartValues(yamlFileContents []byte) (yaml.Node, error) {
 	var values yaml.Node
-	if isErrorInReadingNecessaryFile(valuesPath, err) {
-		return values, err
-	}
-
-	err = yaml.Unmarshal(yamlFileContents, &values)
+	err := yaml.Unmarshal(yamlFileContents, &values)
 	// A bare "---" and an explicit "!" both decode to an empty null scalar.
 	// Match the entire source to exclude explicit values and additional documents.
 	if err == nil && len(values.Content) == 1 && values.Content[0].Tag == "!!null" &&
@@ -260,20 +199,7 @@ func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDesc
 	return valuesWithoutDocs
 }
 
-func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lintingConfig ChartValuesDocumentationParsingConfig) (map[string]ChartValueDescription, map[string]string, error) {
-	valuesPath := filepath.Join(chartDirectory, viper.GetString("values-file"))
-	valuesFile, err := os.Open(valuesPath)
-
-	if isErrorInReadingNecessaryFile(valuesPath, err) {
-		return map[string]ChartValueDescription{}, map[string]string{}, err
-	}
-
-	defer func() {
-		if err := valuesFile.Close(); err != nil {
-			log.Warnf("Error closing values file %s: %s", valuesPath, err)
-		}
-	}()
-
+func parseChartValuesFileComments(valuesPath string, contents []byte, values *yaml.Node, lintingConfig ChartValuesDocumentationParsingConfig) (map[string]ChartValueDescription, map[string]string, error) {
 	// Extra sections are collected in their own buffer, so an @extra block that
 	// follows a value description (and its @default, @section, ...) doesn't
 	// clobber the comment lines of that value.
@@ -282,7 +208,7 @@ func parseChartValuesFileComments(chartDirectory string, values *yaml.Node, lint
 	currentExtraLine := 0
 	extraLines := make([]string, 0)
 	keyToDescriptions := make(map[string]ChartValueDescription)
-	scanner := bufio.NewScanner(valuesFile)
+	scanner := bufio.NewScanner(bytes.NewReader(contents))
 	foundValuesComment := false
 	inValueComment := false
 	inRaw := false
@@ -414,30 +340,54 @@ func addExtra(extras map[string]string, title string, lines []string, valuesPath
 }
 
 func ParseChartInformation(chartDirectory string, documentationParsingConfig ChartValuesDocumentationParsingConfig) (ChartDocumentationInfo, error) {
-	var chartDocInfo ChartDocumentationInfo
-	var err error
+	return parseChartInformation(chartDirectory, viper.GetString("values-file"), documentationParsingConfig, os.ReadFile)
+}
 
-	chartDocInfo.ChartDirectory = chartDirectory
-	chartDocInfo.ChartMeta, err = parseChartFile(chartDirectory)
+// ParseArchivedChart parses a chart and its values comments from files in a Helm archive.
+// File keys include chartDirectory and use the local path separator.
+func ParseArchivedChart(chartDirectory string, files map[string][]byte) (ChartDocumentationInfo, error) {
+	return parseChartInformation(chartDirectory, "values.yaml", ChartValuesDocumentationParsingConfig{}, func(path string) ([]byte, error) {
+		data, ok := files[path]
+		if !ok {
+			return nil, &os.PathError{Op: "read", Path: path, Err: os.ErrNotExist}
+		}
+		return data, nil
+	})
+}
+
+func parseChartInformation(chartDirectory, valuesFile string, config ChartValuesDocumentationParsingConfig, readFile func(string) ([]byte, error)) (ChartDocumentationInfo, error) {
+	info := ChartDocumentationInfo{ChartDirectory: chartDirectory}
+	chart, err := readFile(filepath.Join(chartDirectory, "Chart.yaml"))
 	if err != nil {
-		return chartDocInfo, err
+		return info, err
+	}
+	if err := yaml.Unmarshal(chart, &info.ChartMeta); err != nil {
+		return info, err
 	}
 
-	chartDocInfo.ChartRequirements, err = parseChartRequirementsFile(chartDirectory, chartDocInfo.ApiVersion)
+	requirements := chart
+	if info.ApiVersion == "v1" {
+		requirements, err = readFile(filepath.Join(chartDirectory, "requirements.yaml"))
+		if err != nil && !os.IsNotExist(err) {
+			return info, err
+		}
+	}
+	info.ChartRequirements, err = parseChartRequirements(requirements)
 	if err != nil {
-		return chartDocInfo, err
+		return info, err
 	}
 
-	chartValues, err := parseChartValuesFile(chartDirectory)
+	valuesPath := filepath.Join(chartDirectory, valuesFile)
+	contents, err := readFile(valuesPath)
 	if err != nil {
-		return chartDocInfo, err
+		return info, err
 	}
-
-	chartDocInfo.ChartValues = &chartValues
-	chartDocInfo.ChartValuesDescriptions, chartDocInfo.Extras, err = parseChartValuesFileComments(chartDirectory, &chartValues, documentationParsingConfig)
+	contents = bytes.ReplaceAll(contents, []byte("\r\n"), []byte("\n"))
+	values, err := parseChartValues(contents)
 	if err != nil {
-		return chartDocInfo, err
+		return info, err
 	}
-
-	return chartDocInfo, nil
+	info.ChartValues = &values
+	info.ChartValuesDescriptions, info.Extras, err = parseChartValuesFileComments(valuesPath, contents, &values, config)
+	return info, err
 }
