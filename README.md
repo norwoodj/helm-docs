@@ -298,6 +298,35 @@ or:
 docker run --rm --volume "$(pwd):/helm-docs" -u $(id -u) ghcr.io/norwoodj/helm-docs:latest
 ```
 
+### Check chart READMEs in GitHub Actions
+
+Save this workflow as `.github/workflows/helm-docs.yml` to regenerate documentation under `charts/`
+on each pull request. The diff shows both missing and outdated READMEs. This example also fails
+on warnings because v1.16.1 can skip a chart with a warning and exit successfully.
+
+```yaml
+name: Check chart READMEs
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  helm-docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check READMEs
+        working-directory: charts
+        shell: bash
+        run: |
+          docker run --quiet --rm -u "$(id -u):$(id -g)" -v "$PWD:/helm-docs" \
+            ghcr.io/norwoodj/helm-docs:v1.16.1 --log-level warn 2>&1 | tee "$RUNNER_TEMP/helm-docs.log"
+          find . -type f -name README.md -exec git add --intent-to-add --force -- {} +
+          git diff --exit-code -- ':(glob)**/README.md'
+          test ! -s "$RUNNER_TEMP/helm-docs.log"
+```
+
 ## Ignoring Chart Directories
 helm-docs supports a `.helmdocsignore` file, exactly like a `.gitignore` file in which one can specify directories to ignore
 when searching for charts. Directories specified need not be charts themselves, so parent directories containing potentially
