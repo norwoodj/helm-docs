@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,6 +112,46 @@ func TestBooleanFlagUsageAndError(t *testing.T) {
 	}
 }
 
+func TestIgnoreFileDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		git, absolute bool
+	}{
+		{"relative", true, false},
+		{"absolute", true, true},
+		{"outside Git", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			root := t.TempDir()
+			if tc.git {
+				require.NoError(t, exec.Command("git", "init", "-q", root).Run())
+			}
+			charts := filepath.Join(root, "app", "charts")
+			for _, name := range []string{"app-portal", "other"} {
+				require.NoError(t, os.CopyFS(filepath.Join(charts, name), os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+			}
+			t.Chdir(root)
+			ignoreFile := filepath.Join("app", ".helmdocsignore")
+			if tc.absolute {
+				ignoreFile = filepath.Join(root, ignoreFile)
+			}
+			require.NoError(t, os.WriteFile(ignoreFile, []byte("charts/app-portal\n"), 0o600))
+			readme := filepath.Join(charts, "app-portal", "README.md")
+			require.NoError(t, os.WriteFile(readme, []byte("handwritten"), 0o600))
+
+			cmd, err := newHelmDocsCommand(helmDocs)
+			require.NoError(t, err)
+			cmd.SetArgs([]string{"-c", "app", "-i", ignoreFile})
+			require.NoError(t, cmd.Execute())
+			content, err := os.ReadFile(readme)
+			require.NoError(t, err)
+			require.Equal(t, "handwritten", string(content))
+			require.FileExists(t, filepath.Join(charts, "other", "README.md"))
+		})
+	}
+}
+
 func TestInheritSections(t *testing.T) {
 	t.Setenv("HELM_DOCS_INHERIT_SECTIONS", "")
 	root := t.TempDir()
@@ -187,12 +228,98 @@ func TestGenerationFailures(t *testing.T) {
 	require.NotEmpty(t, readme)
 }
 
+func TestStrictModeChartSelection(t *testing.T) {
+	root := t.TempDir()
+	valid := filepath.Join(root, "valid")
+	missing := filepath.Join(root, "missing")
+	for _, dir := range []string{valid, missing} {
+		require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte("# -- Port\nport: 80\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(missing, "values.yaml"), []byte("port: 80\n"), 0o644))
+
+	run := func(args ...string) error {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		return cmd.Execute()
+	}
+	t.Cleanup(viper.Reset)
+
+	err := run("-x")
+	require.ErrorContains(t, err, missing)
+	require.ErrorContains(t, err, "port")
+	require.FileExists(t, filepath.Join(valid, "README.md"))
+	require.NoFileExists(t, filepath.Join(missing, "README.md"))
+
+	require.NoError(t, run("-x", "-g", valid))
+	require.ErrorContains(t, run("-x", "-g", missing, "-d"), "port")
+	require.NoError(t, run())
+	require.FileExists(t, filepath.Join(missing, "README.md"))
+}
+
 func TestResolveVersion(t *testing.T) {
 	require.Equal(t, "1.2.3", resolveVersion("1.2.3", "v1.2.4"))
 	require.Equal(t, "1.2.4", resolveVersion("", "v1.2.4"))
 	require.Empty(t, resolveVersion("", "(devel)"))
 	require.Empty(t, resolveVersion("", "v1.2.5-0.20261217000000-abcdef123456"))
 	require.Empty(t, resolveVersion("", "v1.2.4+dirty"))
+}
+
+func TestCheck(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "first")
+	second := filepath.Join(root, "second")
+	for _, chart := range []string{first, second} {
+		require.NoError(t, os.CopyFS(chart, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		defer viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		var stderr strings.Builder
+		cmd.SetErr(&stderr)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		err = cmd.Execute()
+		require.Equal(t, want, exitCode(err), "args %v: %v", args, err)
+		return stderr.String()
+	}
+
+	run(0, "-o", "docs.md")
+	library := filepath.Join(root, "library")
+	require.NoError(t, os.CopyFS(library, os.DirFS("../../example-charts/umbrella/charts/library")))
+	run(0, "--check", "-o", "docs.md")
+	require.Contains(t, run(1, "--check", "-g", library), filepath.Join(library, "values.yaml"))
+	require.Contains(t, run(1, "--check", "-f", "custom.yaml"), filepath.Join(library, "custom.yaml"))
+
+	outdated := filepath.Join(first, "README.md")
+	missing := filepath.Join(second, "README.md")
+	require.NoError(t, os.WriteFile(outdated, []byte("old"), 0o644))
+	message := run(2, "--check")
+	require.Contains(t, message, outdated)
+	require.Contains(t, message, missing)
+	content, err := os.ReadFile(outdated)
+	require.NoError(t, err)
+	require.Equal(t, "old", string(content))
+	require.NoFileExists(t, missing)
+	require.Contains(t, run(1, "--check", "-d"), "--dry-run")
+
+	require.NoError(t, os.Mkdir(missing, 0o755))
+	message = run(1, "--check")
+	require.Contains(t, message, outdated)
+	require.Contains(t, message, missing)
+
+	require.NoError(t, os.WriteFile(filepath.Join(second, "values.yaml"), []byte("bad: ["), 0o644))
+	run(0, "--check", "-o", "docs.md", "-g", first)
+	message = run(1, "--check")
+	require.Contains(t, message, second)
+	require.Contains(t, message, outdated)
+	require.Contains(t, run(1, "--check", "-g", second), second)
+	require.Contains(t, run(1, "--check", "-g", first, "-x"), "values without documentation")
+	require.Contains(t, run(1, "--check", "-g", first+",absent"), "absent")
 }
 
 func TestVersionFooter(t *testing.T) {
@@ -230,4 +357,46 @@ func TestVersionFooter(t *testing.T) {
 			require.Equal(t, tc.link, strings.TrimSpace(footer))
 		})
 	}
+}
+
+func TestRequireTemplateFiles(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "first")
+	second := filepath.Join(root, "second")
+	for _, dir := range []string{first, second} {
+		require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	existing := filepath.Join(second, "README.md")
+	require.NoError(t, os.WriteFile(existing, []byte("original"), 0o644))
+
+	run := func(args ...string) error {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		return cmd.Execute()
+	}
+	t.Cleanup(viper.Reset)
+
+	require.ErrorContains(t, run("--require-template-files"), filepath.Join(second, "README.md.gotmpl"))
+	args := []string{"--require-template-files", "-t", "./shared.gotmpl", "-t", "local.gotmpl"}
+	shared := filepath.Join(root, "shared.gotmpl")
+	require.ErrorContains(t, run(args...), shared)
+	require.NoFileExists(t, filepath.Join(first, "README.md"))
+
+	require.NoError(t, os.WriteFile(shared, []byte("shared "), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(first, "local.gotmpl"), []byte("local"), 0o644))
+	require.ErrorContains(t, run(args...), filepath.Join(second, "local.gotmpl"))
+	doc, err := os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Equal(t, "original", string(doc))
+	doc, err = os.ReadFile(filepath.Join(first, "README.md"))
+	require.NoError(t, err)
+	require.Equal(t, "shared local\n", string(doc))
+
+	require.NoError(t, run("-t", "./shared.gotmpl", "-t", "local.gotmpl"))
+	doc, err = os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "shared # skip-version-footer")
 }

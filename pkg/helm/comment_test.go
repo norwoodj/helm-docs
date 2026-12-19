@@ -51,6 +51,24 @@ func TestParseCommentSkipsDoubleHashNotes(t *testing.T) {
 	assert.Equal(t, "Notification context. ## Examples", c.Description)
 }
 
+func TestParseCommentSkipsSchemaAnnotations(t *testing.T) {
+	for _, firstLine := range []string{"# -- Port.", "# service.port -- Port."} {
+		_, c := helm.ParseComment([]string{
+			firstLine,
+			"  #  @schema\ttype: integer",
+			"# @schema",
+			"# See @schema for details.",
+			"# @schemaVersion is separate.",
+			"# @schema: literal text.",
+			"# @default -- 80",
+			"# @raw",
+			"# @schema -- literal",
+		})
+		assert.Equal(t, "Port. See @schema for details. @schemaVersion is separate. @schema: literal text.\n@schema -- literal", c.Description)
+		assert.Equal(t, "80", c.Default)
+	}
+}
+
 func TestParseCommentEmpty(t *testing.T) {
 	key, c := helm.ParseComment(nil)
 	assert.Equal(t, "", key)
@@ -191,6 +209,7 @@ func TestParseChartInformationExtraSpacingAndWarnings(t *testing.T) {
 #  @section   --   Runtime
 #  @extra   --   Runtime Notes
 # Line inside extra section.
+# @schema inside extra section.
 # @extra not a header inside body
 extraArgs: []
 
@@ -207,6 +226,7 @@ rawExample: ""
 tag: ""
 
 parent:
+  # @schema -- type: string
   # parent.child -- First line.
   # @raw
   # -- literal example
@@ -219,7 +239,7 @@ parent:
 	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{
-		"Runtime Notes": "Line inside extra section.\n@extra not a header inside body",
+		"Runtime Notes": "Line inside extra section.\n@schema inside extra section.\n@extra not a header inside body",
 	}, info.Extras)
 	assert.NotContains(t, info.ChartValuesDescriptions, "@default")
 	assert.Equal(t, "First line.\n-- literal example", info.ChartValuesDescriptions["parent.child"].Description)

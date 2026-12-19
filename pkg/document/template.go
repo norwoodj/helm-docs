@@ -11,6 +11,7 @@ import (
 	"github.com/norwoodj/helm-docs/pkg/util"
 
 	log "github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
 )
@@ -457,6 +458,9 @@ func readTemplateFiles(chartDirectory string, chartSearchRoot string, templateFi
 		}
 
 		if _, err := os.Stat(fullTemplatePath); os.IsNotExist(err) {
+			if viper.GetBool("require-template-files") {
+				return nil, fmt.Errorf("missing required template file: %w", err)
+			}
 			log.Debugf("Did not find template file %s for chart %s, using default template", templateFile, chartDirectory)
 
 			templateNotFound = true

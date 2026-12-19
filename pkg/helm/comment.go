@@ -17,7 +17,7 @@ const (
 // keys like `"foo -- bar"` and inline flags like `--debug` in descriptions both parse intact.
 func splitValueDescriptionLine(line string) (string, string, bool) {
 	trimmed := strings.TrimLeft(line, " \t")
-	if !strings.HasPrefix(trimmed, "#") {
+	if !strings.HasPrefix(trimmed, "#") || schemaAnnotationRegex.MatchString(trimmed) {
 		return "", "", false
 	}
 	afterHash := trimmed[1:]
@@ -168,7 +168,7 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 	var isRaw = false
 
 	for _, line := range commentLines[docStartIdx+1:] {
-		if !isRaw && strings.HasPrefix(strings.TrimLeft(line, " \t"), "##") {
+		if !isRaw && (strings.HasPrefix(strings.TrimLeft(line, " \t"), "##") || schemaAnnotationRegex.MatchString(line)) {
 			continue
 		}
 
