@@ -9,6 +9,7 @@
 
 ### Fixes
 
+- Generate a README without a Values section when `values.yaml` contains an empty YAML document, including one with comments or an explicit `...` end marker ([#152](https://github.com/norwoodj/helm-docs/issues/152)).
 - Discover charts when the search root or a parent path is a symlink while honoring `.helmdocsignore`, and allow `.Files` (including `.Files.Get`) to read files when the chart directory is a symlink. Nested symlinked directories are not followed ([#286](https://github.com/norwoodj/helm-docs/issues/286), [#394](https://github.com/norwoodj/helm-docs/pull/394), @viftode4).
 
 ### Release and maintenance

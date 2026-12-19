@@ -14,7 +14,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+const yamlSpaceOrComments = `([ \t\r\n]|#[^\r\n]*)*`
+
 var (
+	emptyValuesDocumentRegex = regexp.MustCompile("^\uFEFF?" + yamlSpaceOrComments +
+		"---" + yamlSpaceOrComments +
+		"(\\.\\.\\." + yamlSpaceOrComments + ")?$")
 	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
 	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
 	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--\s+(\S.*)$`)
@@ -186,6 +191,12 @@ func parseChartValuesFile(chartDirectory string) (yaml.Node, error) {
 	}
 
 	err = yaml.Unmarshal(yamlFileContents, &values)
+	// A bare "---" and an explicit "!" both decode to an empty null scalar.
+	// Match the entire source to exclude explicit values and additional documents.
+	if err == nil && len(values.Content) == 1 && values.Content[0].Tag == "!!null" &&
+		emptyValuesDocumentRegex.Match(yamlFileContents) {
+		return yaml.Node{}, nil
+	}
 	removeIgnored(&values, values.Kind)
 	return values, err
 }
