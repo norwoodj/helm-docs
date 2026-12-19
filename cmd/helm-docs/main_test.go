@@ -111,6 +111,54 @@ func TestBooleanFlagUsageAndError(t *testing.T) {
 	}
 }
 
+func TestInheritSections(t *testing.T) {
+	t.Setenv("HELM_DOCS_INHERIT_SECTIONS", "")
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(`# @section -- Network
+service:
+  ports:
+    - number: 80
+    # @section -- Admin
+    - number: 9000
+  # -- TLS settings
+  # @section -- Security
+  tls:
+    # -- Certificate path
+    cert:
+    enabled: true
+  # service.type -- Service type
+  type: ClusterIP
+outside: true
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "README.md.gotmpl"), []byte(`{{ range .Sections.Sections }}{{ .SectionName }}{{ range .SectionItems }} {{ .Key }}{{ end }}
+{{ end }}Other{{ range .Sections.DefaultSection.SectionItems }} {{ .Key }}{{ end }}`), 0o600))
+
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"default", nil, `Security service.tls
+Other service.ports[0].number service.ports[1].number service.tls.cert service.type outside`},
+		{"inherit", []string{"--inherit-sections"}, `Network service.ports[0].number service.type
+Admin service.ports[1].number
+Security service.tls service.tls.cert
+Other outside`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			cmd, err := newHelmDocsCommand(helmDocs)
+			require.NoError(t, err)
+			cmd.SetArgs(append([]string{"--chart-search-root", root, "--sort-values-order", "file", "--sort-sections-order", "file"}, tc.flags...))
+			require.NoError(t, cmd.Execute())
+			readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+			require.NoError(t, err)
+			require.Equal(t, tc.want, strings.TrimSpace(string(readme)))
+		})
+	}
+}
+
 func TestGenerationFailures(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	root := t.TempDir()

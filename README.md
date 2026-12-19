@@ -540,6 +540,10 @@ You can group values into separate tables under `### <Section Name>` headings us
 ingressClass: nginx
 ```
 
+Pass `--inherit-sections` to group descendants, including list items, under the nearest parent section.
+A child's own `@section` overrides it for that subtree. With this flag, you can put `# @section -- Networking`
+alone above a map or list to group its children without adding a parent row.
+
 Once at least one value declares a section, any remaining un-sectioned values are grouped under `### Other Values`, which is always rendered after all named sections.
 
 Section order is controlled by `-r` / `--sort-sections-order` (`file` by default, or `alphanum`). Because `-r file` preserves first-seen section order after values are sorted by `-s` / `--sort-values-order` (`alphanum` by default), pass `-s file -r file` together to keep named sections in first-seen order and rows in `values.yaml` order within each section (`Other Values` still appears last, and `global`/dependency values remain grouped separately when `-u` is used).

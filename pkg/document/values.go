@@ -260,20 +260,26 @@ func createValueRow(
 	}, nil
 }
 
+type valueRowOptions struct {
+	documentLeafNodes bool
+	inheritSections   bool
+	section           string
+}
+
 func createValueRowsFromList(
 	prefix string,
 	key *yaml.Node,
 	values *yaml.Node,
 	keysToDescriptions map[string]helm.ChartValueDescription,
-	documentLeafNodes bool,
+	options valueRowOptions,
+	autoDescription helm.ChartValueDescription,
 ) ([]valueRow, error) {
 	description, hasDescription := keysToDescriptions[prefix]
-	autoDescription := helm.ParseNodeComment(key)
 
 	// If we encounter an empty list, it should be documented if no parent object or list had a description or if this
 	// list has a description
 	if len(values.Content) == 0 {
-		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
+		if !options.documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -298,7 +304,7 @@ func createValueRowsFromList(
 		}
 
 		valueRows = append(valueRows, listRow)
-		documentLeafNodes = false
+		options.documentLeafNodes = false
 	} else if hasDescription || (autoDescription.Description != "" && autoDescription.NotationType != "") {
 		// If it has NotationType described, then use that
 		var notationValue interface{}
@@ -330,13 +336,13 @@ func createValueRowsFromList(
 		}
 
 		valueRows = append(valueRows, listRow)
-		documentLeafNodes = false
+		options.documentLeafNodes = false
 	}
 
 	// Generate documentation rows for all list items and their potential sub-fields
 	for i, v := range values.Content {
 		nextPrefix := formatNextListKeyPrefix(prefix, i)
-		valueRowsForListField, err := createValueRowsFromField(nextPrefix, v, v, keysToDescriptions, documentLeafNodes)
+		valueRowsForListField, err := createValueRowsFromField(nextPrefix, v, v, keysToDescriptions, options)
 
 		if err != nil {
 			return nil, err
@@ -353,10 +359,10 @@ func createValueRowsFromObject(
 	key *yaml.Node,
 	values *yaml.Node,
 	keysToDescriptions map[string]helm.ChartValueDescription,
-	documentLeafNodes bool,
+	options valueRowOptions,
+	autoDescription helm.ChartValueDescription,
 ) ([]valueRow, error) {
 	description, hasDescription := keysToDescriptions[nextPrefix]
-	autoDescription := helm.ParseNodeComment(key)
 
 	if len(values.Content) == 0 {
 		// if the first level of recursion has no values, then there are no values at all, and so we return zero rows of documentation
@@ -366,7 +372,7 @@ func createValueRowsFromObject(
 
 		// Otherwise, we have a leaf empty object node that should be documented if no object up the recursion chain had
 		// a description or if this object has a description
-		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
+		if !options.documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 
@@ -387,7 +393,7 @@ func createValueRowsFromObject(
 		}
 
 		valueRows = append(valueRows, objectRow)
-		documentLeafNodes = false
+		options.documentLeafNodes = false
 	} else if hasDescription || (autoDescription.Description != "" && autoDescription.NotationType != "") {
 
 		// If it has NotationType described, then use that
@@ -421,14 +427,14 @@ func createValueRowsFromObject(
 		}
 
 		valueRows = append(valueRows, objectRow)
-		documentLeafNodes = false
+		options.documentLeafNodes = false
 	}
 
 	for i := 0; i < len(values.Content); i += 2 {
 		k := values.Content[i]
 		v := values.Content[i+1]
 		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, k.Value)
-		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, k, v, keysToDescriptions, documentLeafNodes)
+		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, k, v, keysToDescriptions, options)
 
 		if err != nil {
 			return nil, err
@@ -445,19 +451,29 @@ func createValueRowsFromField(
 	key *yaml.Node,
 	value *yaml.Node,
 	keysToDescriptions map[string]helm.ChartValueDescription,
-	documentLeafNodes bool,
+	options valueRowOptions,
 ) ([]valueRow, error) {
+	if value.Kind == yaml.AliasNode {
+		return createValueRowsFromField(prefix, key, value.Alias, keysToDescriptions, options)
+	}
+
+	autoDescription := helm.ParseNodeComment(key)
+	if options.inheritSections {
+		if autoDescription.Section == "" {
+			autoDescription.Section = helm.ParseStandaloneSection(key)
+		}
+		options.section = cmp.Or(keysToDescriptions[prefix].Section, autoDescription.Section, options.section)
+		autoDescription.Section = options.section
+	}
+
 	switch value.Kind {
 	case yaml.MappingNode:
-		return createValueRowsFromObject(prefix, key, value, keysToDescriptions, documentLeafNodes)
+		return createValueRowsFromObject(prefix, key, value, keysToDescriptions, options, autoDescription)
 	case yaml.SequenceNode:
-		return createValueRowsFromList(prefix, key, value, keysToDescriptions, documentLeafNodes)
-	case yaml.AliasNode:
-		return createValueRowsFromField(prefix, key, value.Alias, keysToDescriptions, documentLeafNodes)
+		return createValueRowsFromList(prefix, key, value, keysToDescriptions, options, autoDescription)
 	case yaml.ScalarNode:
-		autoDescription := helm.ParseNodeComment(key)
 		description, hasDescription := keysToDescriptions[prefix]
-		if !documentLeafNodes && !hasDescription && autoDescription.Description == "" {
+		if !options.documentLeafNodes && !hasDescription && autoDescription.Description == "" {
 			return []valueRow{}, nil
 		}
 

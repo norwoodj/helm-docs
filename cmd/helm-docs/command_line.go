@@ -52,6 +52,7 @@ func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cob
 	command.PersistentFlags().StringP("output-file", "o", "README.md", "markdown file path relative to each chart directory to which rendered documentation will be written")
 	command.PersistentFlags().StringP("sort-values-order", "s", document.AlphaNumSortOrder, fmt.Sprintf("order in which to sort the values table (\"%s\" or \"%s\")", document.AlphaNumSortOrder, document.FileSortOrder))
 	command.PersistentFlags().StringP("sort-sections-order", "r", document.FileSortOrder, fmt.Sprintf("order in which to sort the values sections (\"%s\" or \"%s\")", document.AlphaNumSortOrder, document.FileSortOrder))
+	command.PersistentFlags().Bool("inherit-sections", false, "group values under the nearest parent @section unless they specify their own")
 	command.PersistentFlags().StringSliceP("template-files", "t", []string{"README.md.gotmpl"}, "gotemplate file paths relative to each chart directory from which documentation will be generated")
 	command.PersistentFlags().StringP("badge-style", "b", "flat-square", "badge style to use for charts")
 	command.PersistentFlags().StringP("values-file", "f", "values.yaml", "Path to values file")
