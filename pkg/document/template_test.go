@@ -14,24 +14,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetDocumentationTemplate(t *testing.T) {
-	tpl, err := getDocumentationTemplate(".", ".", []string{"testdata/nonexistent.md.gotmpl"})
+func TestReadTemplateFiles(t *testing.T) {
+	tpl, err := readTemplateFiles(".", ".", []string{"testdata/nonexistent.md.gotmpl"})
 
 	require.NoError(t, err)
-	assert.Equal(t, defaultDocumentationTemplate, tpl)
+	assert.Equal(t, []string{defaultDocumentationTemplate}, tpl)
 }
 
-func TestGetDocumentationTemplate_LoadDefaultOnNotFound(t *testing.T) {
-	tpl, err := getDocumentationTemplate(".", ".", []string{
+func TestReadTemplateFiles_LoadDefaultOnNotFound(t *testing.T) {
+	tpl, err := readTemplateFiles(".", ".", []string{
 		"testdata/README.md.gotmpl",
 		"testdata/nonexistent.md.gotmpl",
 		"testdata/README2.md.gotmpl",
 	})
 
-	const expected = "hello\nhello again\n" + defaultDocumentationTemplate
-
 	require.NoError(t, err)
-	assert.Equal(t, expected, tpl)
+	assert.Equal(t, []string{"hello\n", "hello again\n", defaultDocumentationTemplate}, tpl)
 }
 
 func renderTemplates(t *testing.T, templates map[string]string, templateFiles []string) (string, error) {
@@ -46,11 +44,32 @@ func renderTemplates(t *testing.T, templates map[string]string, templateFiles []
 	info := helm.ChartDocumentationInfo{ChartDirectory: chartDir}
 	info.Version = "2.3.4"
 	tpl, err := newChartDocumentationTemplate(info, root, templateFiles, "flat-square")
-	require.NoError(t, err)
+	if err != nil {
+		return "", err
+	}
 
 	var out strings.Builder
 	err = tpl.Execute(&out, chartTemplateData{ChartDocumentationInfo: info})
 	return out.String(), err
+}
+
+func TestTemplateFileOverridesBlock(t *testing.T) {
+	out, err := renderTemplates(t, map[string]string{
+		"base.gotmpl":  `before[{{ block "title" . }}default{{ end }}]`,
+		"chart.gotmpl": `{{ define "title" }}v{{ include "chart.version" . }}{{ end }}after`,
+	}, []string{"./base.gotmpl", "./chart.gotmpl"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "before[v2.3.4]after", out)
+}
+
+func TestDuplicateDefinitionsInOneTemplateFile(t *testing.T) {
+	_, err := renderTemplates(t, map[string]string{
+		"base.gotmpl":  `{{ block "title" . }}default{{ end }}`,
+		"chart.gotmpl": `{{ define "title" }}one{{ end }}{{ define "title" }}two{{ end }}`,
+	}, []string{"./base.gotmpl", "./chart.gotmpl"})
+
+	require.ErrorContains(t, err, `multiple definition of template "title"`)
 }
 
 func TestMultilineDefaultInMarkdownTable(t *testing.T) {
