@@ -29,6 +29,7 @@ func chartArchive(t *testing.T, files map[string]string) string {
 }
 
 func TestVendoredDependencyValues(t *testing.T) {
+	t.Setenv("HELM_DOCS_INCLUDE_IGNORED_VALUES", "")
 	t.Cleanup(viper.Reset)
 	root := t.TempDir()
 	write := func(path, contents string) {
@@ -48,7 +49,13 @@ dependencies:
   - {name: broken, version: "1.0.0", repository: "https://example.invalid"}
   - {name: ambiguous, version: "1.x", repository: "https://example.invalid"}
 `)
-	write("values-dev.yaml", "enabled: true\n")
+	write("values-dev.yaml", `# -- Server settings
+# @notationType -- yaml
+server:
+  # -- Admin port
+  # @ignored internal only
+  adminPort: 8080
+`)
 	write("charts/web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 2.1.0\n")
 	write("charts/web/values-dev.yaml", "port: 8080\n")
 	write("charts/stale/Chart.yaml", "apiVersion: v2\nname: stale\nversion: 1.0.0\n")
@@ -61,7 +68,7 @@ dependencies:
   - {name: db, alias: store, version: "1.x", repository: "file://./subcharts/db"}
   - {name: metrics, version: "1.x"}
 `,
-		"values.yaml":                "# size -- Cache capacity\nsize: 42\n# @ignore\nsecret: hidden\n",
+		"values.yaml":                "# size -- Cache capacity\nsize: 42\n# secret -- Cache secret\n# @ignore\nsecret: hidden\n",
 		"charts/metrics/Chart.yaml":  "apiVersion: v2\nname: metrics\nversion: 1.0.0\n",
 		"charts/metrics/values.yaml": "interval: 15\n",
 		"subcharts/db/Chart.yaml":    "apiVersion: v2\nname: db\nversion: 1.0.0\n",
@@ -96,7 +103,8 @@ dependencies:
 	log.SetOutput(&warnings)
 	cmd, err := newHelmDocsCommand(helmDocs)
 	require.NoError(t, err)
-	cmd.SetArgs([]string{"-c", root, "-g", root, "-f", "values-dev.yaml", "-u", "--log-level", "warn"})
+	args := []string{"-c", root, "-g", root, "-f", "values-dev.yaml", "-u", "--log-level", "warn"}
+	cmd.SetArgs(args)
 	require.NoError(t, cmd.Execute())
 	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
 	require.NoError(t, err)
@@ -104,8 +112,20 @@ dependencies:
 		require.Contains(t, string(readme), expected)
 	}
 	require.NotContains(t, string(readme), "unexpected")
+	require.NotContains(t, string(readme), "adminPort")
 	require.NotContains(t, string(readme), "fast.secret")
 	for _, expected := range []string{"missing", "stale", "broken-1.0.0.tgz", "ambiguous matches", "cache-1.2.2.tgz", "cache-1.2.3.tgz", "cache-1.2.4.tgz"} {
 		require.Contains(t, warnings.String(), expected)
 	}
+
+	cmd, err = newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs(append(args, "--include-ignored-values", "-o", "INTERNAL.md"))
+	require.NoError(t, cmd.Execute())
+	internal, err := os.ReadFile(filepath.Join(root, "INTERNAL.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(internal), "server.adminPort")
+	require.Contains(t, string(internal), "fast.secret")
+	require.Contains(t, string(internal), "Cache secret")
+	require.NotContains(t, string(internal), "@ignore")
 }

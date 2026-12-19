@@ -22,6 +22,7 @@ var (
 		"---" + yamlSpaceOrComments +
 		"(\\.\\.\\." + yamlSpaceOrComments + ")?$")
 	schemaAnnotationRegex    = regexp.MustCompile(`^\s*#\s+@schema(\s|$)`)
+	ignoreAnnotationRegex    = regexp.MustCompile(`^\s*#\s*@ignored?(\s|$)`)
 	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
 	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
 	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--\s+(\S.*)$`)
@@ -115,17 +116,37 @@ func parseChartRequirements(yamlFileContents []byte) (ChartRequirements, error) 
 	return chartRequirements, nil
 }
 
-func removeIgnored(rootNode *yaml.Node, parentKind yaml.Kind) {
+func stripIgnoreAnnotations(lines []string) []string {
+	kept := lines[:0]
+	for i, line := range lines {
+		if rawDescriptionRegex.MatchString(line) || extraRegex.MatchString(line) {
+			return append(kept, lines[i:]...)
+		}
+		if !ignoreAnnotationRegex.MatchString(line) {
+			kept = append(kept, line)
+		}
+	}
+	return kept
+}
+
+func filterIgnoredValues(rootNode *yaml.Node, includeIgnored bool) {
 	newContent := make([]*yaml.Node, 0, len(rootNode.Content))
 	for i := 0; i < len(rootNode.Content); i++ {
 		node := rootNode.Content[i]
-		if !strings.Contains(node.HeadComment, "@ignore") {
-			removeIgnored(node, node.Kind)
-			newContent = append(newContent, node)
-		} else if parentKind == yaml.MappingNode {
-			// for parentKind each yaml key is represented by two nodes
-			i++
+		ignored := strings.Contains(node.HeadComment, "@ignore")
+		if ignored && !includeIgnored {
+			if rootNode.Kind == yaml.MappingNode {
+				i++ // Skip the value paired with the ignored key.
+			}
+			continue
 		}
+		if ignored {
+			// YAML defaults serialize child comments, and descriptions reuse this comment.
+			lines := strings.Split(node.HeadComment, "\n")
+			node.HeadComment = strings.Join(stripIgnoreAnnotations(lines), "\n")
+		}
+		filterIgnoredValues(node, includeIgnored)
+		newContent = append(newContent, node)
 	}
 	rootNode.Content = newContent
 }
@@ -139,7 +160,7 @@ func parseChartValues(yamlFileContents []byte) (yaml.Node, error) {
 		emptyValuesDocumentRegex.Match(yamlFileContents) {
 		return yaml.Node{}, nil
 	}
-	removeIgnored(&values, values.Kind)
+	filterIgnoredValues(&values, viper.GetBool("include-ignored-values"))
 	return values, err
 }
 
@@ -210,6 +231,7 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 	keyToDescriptions := make(map[string]ChartValueDescription)
 	scanner := bufio.NewScanner(bytes.NewReader(contents))
 	foundValuesComment := false
+	includeIgnored := viper.GetBool("include-ignored-values")
 	inValueComment := false
 	inRaw := false
 	commentLines := make([]string, 0)
@@ -307,6 +329,9 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 
 		// If we haven't continued by this point, we didn't match any of the comment formats we want, so we need to add
 		// the in progress value to the map, and reset to looking for a new key
+		if includeIgnored {
+			commentLines = stripIgnoreAnnotations(commentLines)
+		}
 		key, description := ParseComment(commentLines)
 		if key != "" {
 			keyToDescriptions[key] = description
