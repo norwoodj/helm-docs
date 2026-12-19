@@ -73,6 +73,26 @@ func parseNodeComment(node *yaml.Node, warn bool) ChartValueDescription {
 	return description
 }
 
+// ParseStandaloneSection returns the section from a node's leading comments
+// when it has no description. Named descriptions belong to their own key.
+func ParseStandaloneSection(node *yaml.Node) string {
+	if node == nil || !strings.Contains(node.HeadComment, "@section") {
+		return ""
+	}
+	var section string
+	for line := range strings.SplitSeq(node.HeadComment, "\n") {
+		if extraRegex.MatchString(line) {
+			break
+		}
+		if match := sectionRegex.FindStringSubmatch(line); match != nil {
+			section = match[1]
+		} else if _, _, ok := splitValueDescriptionLine(line); ok {
+			return ""
+		}
+	}
+	return section
+}
+
 func ParseComment(commentLines []string) (string, ChartValueDescription) {
 	return parseComment(commentLines, true)
 }
