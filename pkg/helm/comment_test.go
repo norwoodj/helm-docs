@@ -41,6 +41,16 @@ func TestParseCommentStopsAtExtra(t *testing.T) {
 	assert.Equal(t, "the chart will construct this list internally unless specified", c.Default)
 }
 
+func TestParseCommentSkipsDoubleHashNotes(t *testing.T) {
+	_, c := helm.ParseComment([]string{
+		"# -- Notification context.",
+		"## Set per environment.",
+		"# ## Examples",
+		"##   region: east",
+	})
+	assert.Equal(t, "Notification context. ## Examples", c.Description)
+}
+
 func TestParseCommentEmpty(t *testing.T) {
 	key, c := helm.ParseComment(nil)
 	assert.Equal(t, "", key)
@@ -161,11 +171,13 @@ func TestParseCommentWarningsAndRawBoundaries(t *testing.T) {
 		buf := captureWarnings(t)
 		key, c := helm.ParseComment([]string{
 			"  # parent.child -- First line.",
+			"  ## Only in values.yaml.",
 			"  # @raw",
+			"  ## literal comment",
 			"  # -- literal example",
 		})
 		assert.Equal(t, "parent.child", key)
-		assert.Equal(t, "First line.\n-- literal example", c.Description)
+		assert.Equal(t, "First line.\n# literal comment\n-- literal example", c.Description)
 		assert.Empty(t, buf.String())
 	})
 }
