@@ -27,6 +27,7 @@ function check_release {
     local fail_at=$1 expected_status=$2 version=${3:-v1.2.3} status
     cp original CHANGELOG.md
     cp original-plugin plugin.yaml
+    cp original-hooks .pre-commit-hooks.yaml
     : > calls
     # An if condition around source would disable errexit inside the script.
     set +e
@@ -41,6 +42,7 @@ function check_release {
 }
 
 printf 'name: chart-docs\nversion: 1.2.2\n' > original-plugin
+cp "$script_dir/../.pre-commit-hooks.yaml" original-hooks
 cat > original <<'EOF'
 ## Unreleased
 
@@ -59,6 +61,7 @@ cmp original-plugin plugin.yaml
 check_release commit 42
 cmp original CHANGELOG.md
 cmp original-plugin plugin.yaml
+cmp original-hooks .pre-commit-hooks.yaml
 if grep -q '^tag v' calls; then
     echo 'Tagged after failed commit' >&2
     exit 1
@@ -68,7 +71,7 @@ check_release tag 42
 check_release none 0
 cat > expected-calls <<'EOF'
 tag --list v1.2.3
-commit -S -s -m Release v1.2.3 -- CHANGELOG.md plugin.yaml
+commit -S -s -m Release v1.2.3 -- CHANGELOG.md plugin.yaml .pre-commit-hooks.yaml
 tag v1.2.3
 EOF
 diff -u expected-calls calls
@@ -82,6 +85,8 @@ EOF
 tail -n +2 original >> expected
 diff -u expected CHANGELOG.md
 grep -Fxq "version: 1.2.3" plugin.yaml
+grep -Fxq '  entry: jnorwood/helm-docs:v1.2.3' .pre-commit-hooks.yaml
+grep -Fxq '  entry: ghcr.io/norwoodj/helm-docs:v1.2.3' .pre-commit-hooks.yaml
 
 for version in v1.2.2 v1.2.1 v1.1.10 v0.10.0; do
     check_release invalid 1 "$version"
