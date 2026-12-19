@@ -178,14 +178,11 @@ func getRequirementsTableTemplates() string {
 	requirementsSectionBuilder.WriteString("{{ end }}")
 
 	requirementsSectionBuilder.WriteString(`{{ define "chart.requirementsTable" }}`)
-	requirementsSectionBuilder.WriteString("| Repository | Name | Version |\n")
-	requirementsSectionBuilder.WriteString("|------------|------|---------|")
+	requirementsSectionBuilder.WriteString("| Repository | Name | Version |{{ if .HasConditionColumn }} Condition |{{ end }}\n")
+	requirementsSectionBuilder.WriteString("|------------|------|---------|{{ if .HasConditionColumn }}-----------|{{ end }}")
 	requirementsSectionBuilder.WriteString("  {{- range .Dependencies }}")
-	requirementsSectionBuilder.WriteString("    {{- if .Alias }}")
-	requirementsSectionBuilder.WriteString("\n| {{ .Repository }} | {{ .Alias }}({{ .Name }}) | {{ .Version }} |")
-	requirementsSectionBuilder.WriteString("    {{- else }}")
-	requirementsSectionBuilder.WriteString("\n| {{ .Repository }} | {{ .Name }} | {{ .Version }} |")
-	requirementsSectionBuilder.WriteString("    {{- end }}")
+	requirementsSectionBuilder.WriteString("\n| {{ .Repository }} | {{ if .Alias }}{{ .Alias }}({{ .Name }}){{ else }}{{ .Name }}{{ end }} | {{ .Version }} |")
+	requirementsSectionBuilder.WriteString("{{ if $.HasConditionColumn }} {{ .Condition }} |{{ end }}")
 	requirementsSectionBuilder.WriteString("  {{- end }}")
 	requirementsSectionBuilder.WriteString("{{ end }}")
 
@@ -231,7 +228,12 @@ func getValuesTableTemplates() string {
 	const header = `| Key | Type | Default | Description |{{ if $.HasExampleColumn }} Example |{{ end }}
 |-----|------|---------|-------------|{{ if $.HasExampleColumn }}---------|{{ end }}
 `
-	const row = `| {{ template "chart.valueKeyColumnRenderMd" . }} | {{ template "chart.valueTypeColumnRenderMd" . }} | {{ template "chart.valueDefaultColumnRenderMd" . }} | {{ template "chart.valueDescriptionColumnRenderMd" . }} |{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
+	// Escape here because HTML shares several column templates.
+	const row = `| {{ include "chart.valueKeyColumnRenderMd" . | escapeMarkdownTableCell }}` +
+		` | {{ include "chart.valueTypeColumnRenderMd" . | escapeMarkdownTableCell }}` +
+		` | {{ include "chart.valueDefaultColumnRenderMd" . | escapeMarkdownTableCell }}` +
+		` | {{ include "chart.valueDescriptionColumnRenderMd" . | escapeMarkdownTableCell }} |` +
+		`{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
 	valuesSectionBuilder.WriteString(`{{ define "chart.valuesTable" }}`)
 	valuesSectionBuilder.WriteString("{{ if .Sections.Sections }}")
 	valuesSectionBuilder.WriteString("{{ range .Sections.Sections }}")
@@ -522,10 +524,12 @@ func parseTemplateFiles(t *template.Template, contents []string) error {
 func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, badgeStyle string) (*template.Template, error) {
 	documentationTemplate := template.New(chartDocumentationInfo.ChartDirectory)
 	documentationTemplate.Funcs(util.FuncMap())
-	documentationTemplate.Funcs(template.FuncMap{"include": includeFun(documentationTemplate)})
+	documentationTemplate.Funcs(template.FuncMap{
+		"include":                 includeFun(documentationTemplate),
+		"escapeMarkdownTableCell": markdownTableEscaper.Replace,
+	})
 	contents, err := readTemplateFiles(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles)
 	if err != nil {
-		log.Errorf("Failed to read documentation template for chart %s: %s", chartDocumentationInfo.ChartDirectory, err)
 		return nil, err
 	}
 
