@@ -221,6 +221,15 @@ helm-docs --dry-run # prints generated documentation to stdout rather than modif
 The tool searches recursively through subdirectories of the current directory for `Chart.yaml` files and generates documentation
 for every chart that it finds.
 
+Use `helm-docs --check` to compare the selected charts' generated documentation with `README.md` (or the file
+specified by `-o`) without writing files. It lists missing or outdated paths and exits `2` if any differ, or `0`
+if all match. Errors take precedence and return `1`, including missing `-g` targets and failed validation.
+Automatic discovery skips library charts that lack `values.yaml`. Selecting such a chart with `-g` or
+specifying a missing custom values file with `-f` is an error. Use `--check` and `--dry-run` separately.
+
+Use the same chart paths for `-g` as for normal generation. Include the search root in each path, for example
+`helm-docs --check -c charts -g charts/myapp`. With an absolute search root, use absolute chart paths.
+
 ### Using docker
 
 You can mount a directory with charts under `/helm-docs` within the container.
