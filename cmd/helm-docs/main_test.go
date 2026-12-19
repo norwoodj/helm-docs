@@ -183,3 +183,45 @@ func TestVersionFooter(t *testing.T) {
 		})
 	}
 }
+
+func TestRequireTemplateFiles(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "first")
+	second := filepath.Join(root, "second")
+	for _, dir := range []string{first, second} {
+		require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	}
+	existing := filepath.Join(second, "README.md")
+	require.NoError(t, os.WriteFile(existing, []byte("original"), 0o644))
+
+	run := func(args ...string) error {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		return cmd.Execute()
+	}
+	t.Cleanup(viper.Reset)
+
+	require.ErrorContains(t, run("--require-template-files"), filepath.Join(second, "README.md.gotmpl"))
+	args := []string{"--require-template-files", "-t", "./shared.gotmpl", "-t", "local.gotmpl"}
+	shared := filepath.Join(root, "shared.gotmpl")
+	require.ErrorContains(t, run(args...), shared)
+	require.NoFileExists(t, filepath.Join(first, "README.md"))
+
+	require.NoError(t, os.WriteFile(shared, []byte("shared "), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(first, "local.gotmpl"), []byte("local"), 0o644))
+	require.ErrorContains(t, run(args...), filepath.Join(second, "local.gotmpl"))
+	doc, err := os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Equal(t, "original", string(doc))
+	doc, err = os.ReadFile(filepath.Join(first, "README.md"))
+	require.NoError(t, err)
+	require.Equal(t, "shared local\n", string(doc))
+
+	require.NoError(t, run("-t", "./shared.gotmpl", "-t", "local.gotmpl"))
+	doc, err = os.ReadFile(existing)
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "shared # skip-version-footer")
+}

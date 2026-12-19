@@ -142,7 +142,7 @@ Minimal `README.md.gotmpl` that renders values and `@extra` sections:
 
 - Call `{{ template "chart.extras" . }}` in custom templates to render `@extra` sections with the built-in layout.
 - When a chart template invokes a helper defined in a shared template file (such as `_templates.gotmpl`), pass that shared `-t` file on every manual invocation (including standalone `-x -d` checks) instead of duplicating the helper inline.
-- `helm-docs` concatenates all found `-t` files. If any specified template file is missing, the built-in default README template is appended. If every specified template file exists and has no document body (empty or only `{{ define }}` blocks), `helm-docs` logs a warning and writes an empty README while exiting `0`.
+- `helm-docs` concatenates all found `-t` files. By default, a missing template file causes the built-in README template to be appended. With `--require-template-files`, helm-docs skips writing that chart, finishes other charts, and exits nonzero. If every specified template file exists and has no document body (empty or only `{{ define }}` blocks), `helm-docs` logs a warning and writes an empty README while exiting `0`.
 
 See the `helm-docs` README for built-in templates, HTML column hooks, and template functions (`include`, `highlight`, `toHTML`, `IsDefaultGenerated`, Sprig).
 

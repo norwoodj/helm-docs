@@ -268,8 +268,9 @@ here, you'll see our search root is set to [example-charts](./example-charts) an
 is the [_templates.gotmpl file in that directory](./example-charts/_templates.gotmpl) and the README.md.gotmpl file in
 each chart directory.
 
-If any of the specified template files is not found for a chart (you'll notice most of the example charts do not have a README.md.gotmpl)
-file, then the internal default template is used instead.
+By default, helm-docs appends the built-in template to the files it finds if any template is missing.
+Use `--require-template-files` to require every `-t` file, or `README.md.gotmpl` when `-t` is omitted.
+If a file is missing, helm-docs skips writing that chart's README, finishes the other charts, and exits nonzero.
 
 In addition to extra defined templates you specify in these template files, there are quite a few built-in templates that
 can be used as well:

@@ -94,9 +94,6 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 
 	log.Infof("Found Chart directories [%s]", strings.Join(chartDirs, ", "))
 
-	templateFiles := viper.GetStringSlice("template-files")
-	log.Debugf("Rendering from optional template files [%s]", strings.Join(templateFiles, ", "))
-
 	documentationInfoByChartPath := make(map[string]helm.ChartDocumentationInfo, len(chartDirs))
 	documentationInfoByChartPathMu := &sync.Mutex{}
 	documentationParsingConfig, err := getDocumentationParsingConfigFromArgs()
@@ -149,7 +146,7 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 	badgeStyle := viper.GetString("badge-style")
 	skipVersionFooter := viper.GetBool("skip-version-footer")
 
-	log.Debugf("Rendering from optional template files [%s]", strings.Join(templateFiles, ", "))
+	log.Debugf("Rendering from template files [%s]", strings.Join(templateFiles, ", "))
 
 	documentDependencyValues := viper.GetBool("document-dependency-values")
 	documentationInfoToGenerate := getChartToGenerate(documentationInfoByChartPath)
