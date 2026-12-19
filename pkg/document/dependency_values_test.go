@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
+	"helm.sh/helm/v4/pkg/chart/loader/archive"
 
 	. "github.com/norwoodj/helm-docs/pkg/document"
 )
@@ -88,6 +89,18 @@ func TestGetDependencyValues(t *testing.T) {
 			assert.ElementsMatch(t, tt.want, got)
 		})
 	}
+}
+
+func TestLocalDependencyCycle(t *testing.T) {
+	root := info([]helm.ChartRequirementsItem{{Name: "child"}}, "root")
+	child := info([]helm.ChartRequirementsItem{{Name: "root", Repository: "file://../.."}}, "root", "charts", "child")
+
+	got, err := GetDependencyValues(root, map[string]helm.ChartDocumentationInfo{
+		root.ChartDirectory:  root,
+		child.ChartDirectory: child,
+	})
+	require.NoError(t, err)
+	require.Len(t, got, archive.MaxChartDependencyDepth)
 }
 
 func info(dependencies []helm.ChartRequirementsItem, dirParts ...string) helm.ChartDocumentationInfo {
