@@ -688,7 +688,8 @@ For a more concrete examples on how to do these custom rendering, see [example h
 
 ## Strict linting
 
-Sometimes you might want to enforce helm-docs to fail when some values are not documented correctly.
+Strict mode checks each YAML mapping key independently, including parent keys and keys inside list items.
+Document each key with `# -- Description` directly above it or a legacy `# path.to.key -- Description` comment.
 When validation passes, `helm-docs -x` proceeds to write the README files; add `-d` (`--dry-run`) for a read-only check.
 
 By default, this option is turned off:

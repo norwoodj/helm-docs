@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- Recognize `# --` descriptions directly above YAML keys in strict mode ([#228](https://github.com/norwoodj/helm-docs/issues/228)).
 - Generate a README without a Values section when `values.yaml` contains an empty YAML document, including one with comments or an explicit `...` end marker ([#152](https://github.com/norwoodj/helm-docs/issues/152)).
 - Exit with a nonzero status if documentation generation fails for any chart, and preserve existing README files when template rendering fails ([#349](https://github.com/norwoodj/helm-docs/issues/349)).
 - Prevent pipes in keys, types, defaults, and descriptions from splitting Markdown values table cells ([#171](https://github.com/norwoodj/helm-docs/issues/171), [#118](https://github.com/norwoodj/helm-docs/issues/118)).

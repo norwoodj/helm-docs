@@ -234,7 +234,8 @@ func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDesc
 			keyNode, valueNode := node.Content[i], node.Content[i+1]
 			currentPath = append(currentPath, keyNode.Value)
 			pathString := strings.Join(currentPath, ".")
-			if _, ok := comments[pathString]; !ok {
+			// Rendering reports comment warnings, so keep the strict check silent.
+			if _, ok := comments[pathString]; !ok && strings.TrimSpace(parseNodeComment(keyNode, false).Description) == "" {
 				valuesWithoutDocs = append(valuesWithoutDocs, pathString)
 			}
 
