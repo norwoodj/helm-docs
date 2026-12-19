@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -108,6 +109,46 @@ func TestBooleanFlagUsageAndError(t *testing.T) {
 	err = cmd.ParseFlags([]string{"--dry-run=bad"})
 	if err == nil || !strings.Contains(err.Error(), "must be true or false") {
 		t.Errorf("expected --dry-run=bad to report the allowed boolean values, got %v", err)
+	}
+}
+
+func TestIgnoreFileDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		git, absolute bool
+	}{
+		{"relative", true, false},
+		{"absolute", true, true},
+		{"outside Git", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(viper.Reset)
+			root := t.TempDir()
+			if tc.git {
+				require.NoError(t, exec.Command("git", "init", "-q", root).Run())
+			}
+			charts := filepath.Join(root, "app", "charts")
+			for _, name := range []string{"app-portal", "other"} {
+				require.NoError(t, os.CopyFS(filepath.Join(charts, name), os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+			}
+			t.Chdir(root)
+			ignoreFile := filepath.Join("app", ".helmdocsignore")
+			if tc.absolute {
+				ignoreFile = filepath.Join(root, ignoreFile)
+			}
+			require.NoError(t, os.WriteFile(ignoreFile, []byte("charts/app-portal\n"), 0o600))
+			readme := filepath.Join(charts, "app-portal", "README.md")
+			require.NoError(t, os.WriteFile(readme, []byte("handwritten"), 0o600))
+
+			cmd, err := newHelmDocsCommand(helmDocs)
+			require.NoError(t, err)
+			cmd.SetArgs([]string{"-c", "app", "-i", ignoreFile})
+			require.NoError(t, cmd.Execute())
+			content, err := os.ReadFile(readme)
+			require.NoError(t, err)
+			require.Equal(t, "handwritten", string(content))
+			require.FileExists(t, filepath.Join(charts, "other", "README.md"))
+		})
 	}
 }
 

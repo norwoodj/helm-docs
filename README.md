@@ -244,6 +244,11 @@ when searching for charts. Directories specified need not be charts themselves, 
 many charts can be ignored and none of the charts underneath them will be processed. You may also directly reference the
 Chart.yaml file for a chart to skip processing for it.
 
+By default, helm-docs reads `.helmdocsignore` from the Git repository root or the current directory outside Git.
+Relative `-i` (`--ignore-file`) paths start there, and absolute paths work too.
+Rules are relative to the ignore file's directory. An ignore file in a subdirectory applies only to that subtree.
+For example, with `helm-docs -c app -i app/.helmdocsignore`, the rule `charts/app-portal` skips `app/charts/app-portal`.
+
 ## Generating Doc with Dependency values
 Umbrella Helm chart documentation can include dependency values with `document-dependency-values` flag.
 All dependency values will be merged into values of umbrella chart documentation.
