@@ -473,6 +473,28 @@ objects, lists, and multi-line values with `<pre>` and `<br/>` inside a single t
 {{ define "chart.valueDefaultColumnRenderMd" }}{{ .MultilineDefault }}{{ end }}
 ```
 
+### Reorder Markdown columns and show allowed values
+
+With a build after `v1.16.1`, this `README.md.gotmpl` puts **Description** before **Default**
+and combines all sections into one table. In this example, use `@example` for allowed values
+(e.g. `# @example -- json | text` after a description). The last column appears when at least
+one displayed value has an `@example`.
+
+```gotemplate
+{{ define "chart.valuesTableMd" -}}
+| Key | Type | Description | Default |{{ if .HasExampleColumn }} Allowed Values |{{ end }}
+|-----|------|-------------|---------|{{ if .HasExampleColumn }}----------------|{{ end }}
+{{- range .Values }}
+| {{ include "chart.valueKeyColumnRenderMd" . | escapeMarkdownTableCell -}}
+| {{ include "chart.valueTypeColumnRenderMd" . | escapeMarkdownTableCell -}}
+| {{ include "chart.valueDescriptionColumnRenderMd" . | escapeMarkdownTableCell -}}
+| {{ include "chart.valueDefaultColumnRenderMd" . | escapeMarkdownTableCell -}}
+|{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}
+{{- end }}
+{{- end -}}
+{{ template "chart.valuesSectionMd" . }}
+```
+
 ### values.yaml metadata
 This tool can parse descriptions and defaults of values from `values.yaml` files. The defaults are pulled directly from
 the yaml in the file.
