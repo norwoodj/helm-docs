@@ -150,11 +150,15 @@ func TestValuesTableExamples(t *testing.T) {
 	t.Cleanup(viper.Reset)
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: examples\nversion: 1.0.0\n"), 0o600))
-	const values = `# -- Choose a name
+	const values = `# -- Choose a|b or c\|d
 # @section -- Settings
-# @default -- generated
+# @default -- a|b\|c
 # @example   --   a|b \| c
 name: ""
+# pattern -- Match a|b
+pattern: "a|b"
+# -- (int|string) Target port
+foo|bar: 8080
 # other -- Optional
 # @example -- <value>
 other: null
@@ -172,12 +176,18 @@ enabled: true
 	var out strings.Builder
 	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableMd", data))
 	assert.Contains(t, out.String(), "| Key | Type | Default | Description | Example |")
-	assert.Contains(t, out.String(), `| name | string | generated | Choose a name | a\|b \| c |`)
+	assert.Contains(t, out.String(), `| name | string | a\|b\|c | Choose a\|b or c\|d | a\|b \| c |`)
+	assert.Contains(t, out.String(), "| pattern | string | `\"a\\|b\"` | Match a\\|b |  |")
+	assert.Contains(t, out.String(), `| foo\|bar | int\|string |`)
 	assert.Contains(t, out.String(), "| Optional | <value> |")
 	assert.Contains(t, out.String(), "| enabled | bool | `true` |  |  |")
 
 	out.Reset()
 	require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableHtml", data))
 	assert.Contains(t, out.String(), "<th>Example</th>")
+	assert.Contains(t, out.String(), `<td>Choose a|b or c\|d</td>`)
+	assert.Contains(t, out.String(), `"a|b"`)
+	assert.Contains(t, out.String(), "<td>foo|bar</td>")
+	assert.Contains(t, out.String(), "<td>int|string</td>")
 	assert.Contains(t, out.String(), "<td><pre>&lt;value&gt;</pre></td>")
 }

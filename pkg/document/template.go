@@ -231,7 +231,12 @@ func getValuesTableTemplates() string {
 	const header = `| Key | Type | Default | Description |{{ if $.HasExampleColumn }} Example |{{ end }}
 |-----|------|---------|-------------|{{ if $.HasExampleColumn }}---------|{{ end }}
 `
-	const row = `| {{ template "chart.valueKeyColumnRenderMd" . }} | {{ template "chart.valueTypeColumnRenderMd" . }} | {{ template "chart.valueDefaultColumnRenderMd" . }} | {{ template "chart.valueDescriptionColumnRenderMd" . }} |{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
+	// Escape here because HTML shares several column templates.
+	const row = `| {{ include "chart.valueKeyColumnRenderMd" . | escapeMarkdownTableCell }}` +
+		` | {{ include "chart.valueTypeColumnRenderMd" . | escapeMarkdownTableCell }}` +
+		` | {{ include "chart.valueDefaultColumnRenderMd" . | escapeMarkdownTableCell }}` +
+		` | {{ include "chart.valueDescriptionColumnRenderMd" . | escapeMarkdownTableCell }} |` +
+		`{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
 	valuesSectionBuilder.WriteString(`{{ define "chart.valuesTable" }}`)
 	valuesSectionBuilder.WriteString("{{ if .Sections.Sections }}")
 	valuesSectionBuilder.WriteString("{{ range .Sections.Sections }}")
@@ -511,7 +516,10 @@ func getDocumentationTemplates(chartDirectory string, chartSearchRoot string, te
 func newChartDocumentationTemplate(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, badgeStyle string) (*template.Template, error) {
 	documentationTemplate := template.New(chartDocumentationInfo.ChartDirectory)
 	documentationTemplate.Funcs(util.FuncMap())
-	documentationTemplate.Funcs(template.FuncMap{"include": includeFun(documentationTemplate)})
+	documentationTemplate.Funcs(template.FuncMap{
+		"include":                 includeFun(documentationTemplate),
+		"escapeMarkdownTableCell": markdownTableEscaper.Replace,
+	})
 	goTemplateList, err := getDocumentationTemplates(chartDocumentationInfo.ChartDirectory, chartSearchRoot, templateFiles, badgeStyle)
 	if err != nil {
 		return nil, err
