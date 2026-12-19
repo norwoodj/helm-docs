@@ -2,6 +2,7 @@
 
 ### Features
 
+- Expose `.Condition` on entries in `.Dependencies` and show a Condition column in Requirements when any dependency declares one ([#174](https://github.com/norwoodj/helm-docs/issues/174)).
 - Add `.MultilineDefault` to optionally render multiline `@notationType` defaults and auto-generated non-empty JSON objects or arrays across multiple lines in a single Markdown table cell when overriding `chart.valueDefaultColumnRenderMd`. This requires a Markdown renderer that supports inline HTML ([#310](https://github.com/norwoodj/helm-docs/pull/310), @adutra).
 - Add a single-line `# @example -- <text>` annotation after a value description in `values.yaml`. Markdown and HTML values tables show the `Example` column only when at least one displayed row has an example ([#298](https://github.com/norwoodj/helm-docs/issues/298), [#313](https://github.com/norwoodj/helm-docs/pull/313), @lewismc).
 - Add a Helm 4 plugin for running `helm chart-docs`. Releases after `v1.16.1` publish a signed plugin archive, and installation verifies the downloaded binary archive's SHA-256 checksum ([#377](https://github.com/norwoodj/helm-docs/issues/377), [#393](https://github.com/norwoodj/helm-docs/pull/393), @AndrewChubatiuk).
