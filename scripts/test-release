@@ -88,6 +88,37 @@ grep -Fxq "version: 1.2.3" plugin.yaml
 grep -Fxq '  entry: jnorwood/helm-docs:v1.2.3' .pre-commit-hooks.yaml
 grep -Fxq '  entry: ghcr.io/norwoodj/helm-docs:v1.2.3' .pre-commit-hooks.yaml
 
+check_release none 0 v1.17.0-rc1
+grep -Fxq '## 1.17.0-rc1 (2026-02-01)' CHANGELOG.md
+grep -Fxq 'version: 1.17.0-rc1' plugin.yaml
+
+cat > original <<'EOF'
+## Unreleased
+
+### Features
+
+- Keep release candidate notes.
+
+## 1.17.0-rc1 (2026-02-01)
+
+- Keep the release candidate.
+EOF
+check_release none 0 v1.17.0-rc2
+grep -Fxq 'Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc2) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0-rc2)' CHANGELOG.md
+
+check_release none 0 v1.17.0
+grep -Fxq 'Release: [`v1.17.0`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0)' CHANGELOG.md
+
+for version in v1.17.0-rc1 v1.17.0-rc0 v1.16.2; do
+    check_release invalid 1 "$version"
+    cmp original CHANGELOG.md
+    cmp original-plugin plugin.yaml
+    if grep -Eq '^(commit |tag v)' calls; then
+        echo "Committed or tagged an older or equal release candidate $version" >&2
+        exit 1
+    fi
+done
+
 for version in v1.2.2 v1.2.1 v1.1.10 v0.10.0; do
     check_release invalid 1 "$version"
     cmp original CHANGELOG.md
@@ -97,8 +128,6 @@ for version in v1.2.2 v1.2.1 v1.1.10 v0.10.0; do
         exit 1
     fi
 done
-check_release none 0 v1.10.0
-grep -Fxq 'tag v1.10.0' calls
 
 for heading in '## Unreleased' '## 1.2.3'; do
     printf '%s\n\n## 1.2.2 (2026-01-01)\n\n- Older notes.\n' "$heading" > original

@@ -12,8 +12,8 @@ function main {
         exit 1
     fi
 
-    if ! [[ "${release_version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        echo "Release version must be of the form 'v1.2.3'"
+    if ! [[ "${release_version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+        echo "Release version must be a semantic version tag such as 'v1.2.3' or 'v1.2.3-rc1'"
         exit 1
     fi
 
@@ -27,7 +27,7 @@ function main {
     previous_version=$(awk '
         NR == 1 && $0 != "## Unreleased" { exit }
         NR > 1 && /^## / {
-            if (notes && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) print "v" $2
+            if (notes && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$/) print "v" $2
             exit
         }
         NR > 1 && !/^#/ && /[^[:space:]]/ { notes = 1 }
@@ -36,9 +36,55 @@ function main {
         echo "Expected notes under ## Unreleased followed by a previous release in CHANGELOG.md" >&2
         exit 1
     fi
-    # Compare major, minor and patch numerically, including in clones without tags.
-    if ! printf '%s\n' "${previous_version#v}" "${release_version#v}" |
-        LC_ALL=C sort -t. -k1,1n -k2,2n -k3,3n -Cu; then
+    # Compare semantic versions, including pre-release identifiers, in clones without tags.
+    if ! awk -v candidate="$release_version" -v previous="$previous_version" '
+        function parse(version, parts,    hyphen, base, prerelease, base_parts) {
+            sub(/^v/, "", version)
+            hyphen = index(version, "-")
+            if (hyphen) {
+                base = substr(version, 1, hyphen - 1)
+                prerelease = substr(version, hyphen + 1)
+            } else {
+                base = version
+                prerelease = ""
+            }
+            split(base, base_parts, ".")
+            parts["major"] = base_parts[1] + 0
+            parts["minor"] = base_parts[2] + 0
+            parts["patch"] = base_parts[3] + 0
+            parts["prerelease"] = prerelease
+        }
+        function compare_prerelease(candidate, previous,    candidate_parts, previous_parts, candidate_count, previous_count, i, candidate_part, previous_part) {
+            candidate_count = split(candidate, candidate_parts, ".")
+            previous_count = split(previous, previous_parts, ".")
+            for (i = 1; i <= candidate_count && i <= previous_count; i++) {
+                candidate_part = candidate_parts[i]
+                previous_part = previous_parts[i]
+                if (candidate_part == previous_part) continue
+                if (candidate_part ~ /^[0-9]+$/ && previous_part ~ /^[0-9]+$/) {
+                    return candidate_part + 0 > previous_part + 0 ? 1 : -1
+                }
+                if (candidate_part ~ /^[0-9]+$/) return -1
+                if (previous_part ~ /^[0-9]+$/) return 1
+                return candidate_part > previous_part ? 1 : -1
+            }
+            return candidate_count == previous_count ? 0 : (candidate_count > previous_count ? 1 : -1)
+        }
+        function compare(candidate, previous,    candidate_parts, previous_parts, i, field) {
+            parse(candidate, candidate_parts)
+            parse(previous, previous_parts)
+            for (i = 1; i <= 3; i++) {
+                field = (i == 1 ? "major" : i == 2 ? "minor" : "patch")
+                if (candidate_parts[field] != previous_parts[field]) {
+                    return candidate_parts[field] > previous_parts[field] ? 1 : -1
+                }
+            }
+            if (candidate_parts["prerelease"] == "" && previous_parts["prerelease"] != "") return 1
+            if (candidate_parts["prerelease"] != "" && previous_parts["prerelease"] == "") return -1
+            return compare_prerelease(candidate_parts["prerelease"], previous_parts["prerelease"])
+        }
+        BEGIN { exit compare(candidate, previous) == 1 ? 0 : 1 }
+    '; then
         echo "Release version $release_version must be newer than $previous_version" >&2
         exit 1
     fi
