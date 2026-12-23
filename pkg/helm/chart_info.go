@@ -77,7 +77,13 @@ type ChartValueDescription struct {
 	Section      string
 	ValueType    string
 	NotationType string
-	HasDefault   bool // set by @default, even when it gives an empty default
+	HasDefault   bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+}
+
+// HasExplicitDefault reports whether an explicit default value was configured,
+// either via @default (including an empty `# @default --`) or a non-empty Default.
+func (c ChartValueDescription) HasExplicitDefault() bool {
+	return c.HasDefault || c.Default != ""
 }
 
 type ChartDocumentationInfo struct {

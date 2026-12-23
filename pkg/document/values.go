@@ -98,7 +98,7 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 	}
 
 	// only set description.Default if no fallback (autoDescription.Default) is available
-	isDefaultGenerated := !description.HasDefault && !autoDescription.HasDefault
+	isDefaultGenerated := !description.HasExplicitDefault() && !autoDescription.HasExplicitDefault()
 	if isDefaultGenerated {
 		description.Default = "`nil`"
 	}
@@ -215,7 +215,7 @@ func createValueRow(
 		defaultType = notationType
 	}
 
-	hasDefault := description.HasDefault || autoDescription.HasDefault
+	hasDefault := description.HasExplicitDefault() || autoDescription.HasExplicitDefault()
 	isDefaultGenerated := !hasDefault && notationType == ""
 	if isDefaultGenerated {
 		jsonEncodedValue, err := jsonMarshalNoEscape(key, value)
