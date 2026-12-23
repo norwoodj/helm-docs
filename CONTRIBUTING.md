@@ -8,7 +8,7 @@
 
 Under the Free Software Foundation's license compatibility rules, `Apache-2.0` is one-way compatible with `GPL-3.0`. Accepting new contributions under `Apache-2.0` allows them to be legally distributed with the current `GPL-3.0` codebase today while preventing new `GPL-3.0`-only copyright obligations during the migration.
 
-When opening a pull request, complete the **License & DCO** confirmation checkboxes in the [pull request template](./.github/PULL_REQUEST_TEMPLATE/general_template.md) to confirm your `Apache-2.0` grant and copyright authorization.
+When opening a pull request, complete the **License & DCO** confirmation checkboxes in the [pull request template](./.github/pull_request_template.md) to confirm your `Apache-2.0` grant and copyright authorization.
 
 ### Developer Certificate of Origin (DCO)
 
