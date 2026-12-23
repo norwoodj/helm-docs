@@ -25,7 +25,7 @@ var (
 	ignoreAnnotationRegex    = regexp.MustCompile(`^\s*#\s*@ignored?(\s|$)`)
 	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
 	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
-	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--\s+(\S.*)$`)
+	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
 	exampleValueRegex        = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
 	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
 	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
@@ -77,6 +77,13 @@ type ChartValueDescription struct {
 	Section      string
 	ValueType    string
 	NotationType string
+	HasDefault   bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+}
+
+// HasExplicitDefault reports whether an explicit default value was configured,
+// either via @default (including an empty `# @default --`) or a non-empty Default.
+func (c ChartValueDescription) HasExplicitDefault() bool {
+	return c.HasDefault || c.Default != ""
 }
 
 type ChartDocumentationInfo struct {

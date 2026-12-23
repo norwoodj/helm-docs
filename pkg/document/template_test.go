@@ -153,11 +153,8 @@ func TestInclude_RecursionLimit(t *testing.T) {
 	assert.Less(t, len(err.Error()), 1000)
 }
 
-func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "shared.gotmpl"), []byte(`{{ define "chart.header" }}Header{{ end }}`), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "local.gotmpl"), []byte(`{{ define "chart.description" }}Desc{{ end }}`), 0o600))
-
+func captureDocumentWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
 	var buf bytes.Buffer
 	prevOut := log.StandardLogger().Out
 	prevLevel := log.GetLevel()
@@ -167,7 +164,15 @@ func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing
 		log.SetOutput(prevOut)
 		log.SetLevel(prevLevel)
 	})
+	return &buf
+}
 
+func TestNewChartDocumentationTemplate_WarnsWhenOnlyDefinitionsLoaded(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shared.gotmpl"), []byte(`{{ define "chart.header" }}Header{{ end }}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "local.gotmpl"), []byte(`{{ define "chart.description" }}Desc{{ end }}`), 0o600))
+
+	buf := captureDocumentWarnings(t)
 	info := helm.ChartDocumentationInfo{ChartDirectory: dir}
 	tpl, err := newChartDocumentationTemplate(info, dir, []string{"shared.gotmpl", "local.gotmpl"}, "flat-square")
 	require.NoError(t, err)
@@ -267,4 +272,105 @@ enabled: true
 	assert.Contains(t, out.String(), "<td>foo|bar</td>")
 	assert.Contains(t, out.String(), "<td>int|string</td>")
 	assert.Contains(t, out.String(), "<td><pre>&lt;value&gt;</pre></td>")
+}
+
+func TestValuesTableEmptyDefault(t *testing.T) {
+	viper.Reset()
+	viper.Set("values-file", "values.yaml")
+	viper.Set("sort-values-order", AlphaNumSortOrder)
+	viper.Set("sort-sections-order", FileSortOrder)
+	t.Cleanup(viper.Reset)
+	buf := captureDocumentWarnings(t)
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: defaults\nversion: 1.0.0\n"), 0o600))
+	const values = `# -- Resource requests and limits
+# @default --
+resources:
+  # -- Resource limits
+  limits: {}
+# -- Extra CLI arguments
+` + "# @default -- \n" + `extraArgs: ["--debug"]
+# -- (int) Optional replica count
+# @default --
+replicas:
+# -- Templated config
+# @notationType -- tpl
+# @default --
+tplConfig: "{{ .Release.Name }}"
+# -- Optional templated command
+# @notationType -- tpl
+optionalTpl: ""
+# -- Empty string control
+emptyString: ""
+# legacyObject -- Legacy parent object
+# @default --
+legacyObject:
+  # legacyObject.enabled -- Enable legacy mode
+  enabled: true
+`
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
+	info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
+	require.NoError(t, err)
+	assert.NotContains(t, info.ChartValuesDescriptions, "@default")
+	assert.True(t, info.ChartValuesDescriptions["legacyObject"].HasDefault)
+	data, err := getChartTemplateData(info, "", nil, true)
+	require.NoError(t, err)
+	assert.Empty(t, buf.String())
+
+	rowsByKey := make(map[string]valueRow, len(data.Values))
+	for _, row := range data.Values {
+		rowsByKey[row.Key] = row
+	}
+	emptyDefaults := []struct {
+		key, valueType, description string
+	}{
+		{"resources", "object", "Resource requests and limits"},
+		{"extraArgs", "list", "Extra CLI arguments"},
+		{"replicas", "int", "Optional replica count"},
+		{"tplConfig", "tpl", "Templated config"},
+		{"optionalTpl", "tpl", "Optional templated command"},
+		{"legacyObject", "object", "Legacy parent object"},
+	}
+	for _, expected := range emptyDefaults {
+		require.Contains(t, rowsByKey, expected.key)
+		row := rowsByKey[expected.key]
+		assert.Equal(t, "", row.Default, expected.key)
+		assert.Equal(t, "", row.AutoDefault, expected.key)
+		assert.False(t, row.IsDefaultGenerated, expected.key)
+	}
+	for key, expected := range map[string]string{
+		"resources.limits":     "`{}`",
+		"emptyString":          "`\"\"`",
+		"legacyObject.enabled": "`true`",
+	} {
+		require.Contains(t, rowsByKey, key)
+		assert.True(t, rowsByKey[key].IsDefaultGenerated, key)
+		assert.Equal(t, expected, rowsByKey[key].Default, key)
+	}
+
+	tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
+	require.NoError(t, err)
+	var markdown, multiline, html strings.Builder
+	require.NoError(t, tpl.ExecuteTemplate(&markdown, "chart.valuesTableMd", data))
+	require.NoError(t, tpl.ExecuteTemplate(&html, "chart.valuesTableHtml", data))
+	const override = `{{ define "chart.valueDefaultColumnRenderMd" }}{{ .MultilineDefault }}{{ end }}`
+	_, err = tpl.Parse(override)
+	require.NoError(t, err)
+	require.NoError(t, tpl.ExecuteTemplate(&multiline, "chart.valuesTableMd", data))
+
+	for _, expected := range emptyDefaults {
+		line := "| " + expected.key + " | " + expected.valueType + " |  | " + expected.description + " |"
+		assert.Contains(t, markdown.String(), line)
+		assert.Contains(t, multiline.String(), line)
+		assert.Contains(t, html.String(), "<td>"+expected.key+"</td>\n\t\t\t<td>"+expected.valueType+"</td>\n\t\t\t<td></td>")
+	}
+	assert.Contains(t, markdown.String(), "| resources.limits | object | `{}` | Resource limits |")
+	assert.Contains(t, markdown.String(), "| emptyString | string | `\"\"` | Empty string control |")
+	assert.Contains(t, markdown.String(), "| legacyObject.enabled | bool | `true` | Enable legacy mode |")
+	assert.NotContains(t, html.String(), "<pre lang=\"\">\n\n</pre>")
+	assert.NotContains(t, html.String(), "tplConfig: |")
+	assert.NotContains(t, html.String(), "optionalTpl: |")
+	assert.Contains(t, html.String(), "<td>emptyString</td>\n\t\t\t<td>string</td>\n\t\t\t<td><pre lang=\"json\">\n\"\"\n</pre>\n</td>")
+	assert.Contains(t, html.String(), "<td>resources.limits</td>\n\t\t\t<td>object</td>\n\t\t\t<td><pre lang=\"json\">\n{}\n</pre>\n</td>")
 }

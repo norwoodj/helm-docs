@@ -297,6 +297,7 @@ func getValuesTableTemplates() string {
 	valuesSectionBuilder.WriteString(`
 {{ define "chart.valueDefaultColumnRender" }}
 {{- $defaultValue := (default .Default .AutoDefault)  -}}
+{{- if $defaultValue -}}
 {{- $notationType := .NotationType }}
 {{- if (and (hasPrefix "` + "`" + `" $defaultValue) (hasSuffix "` + "`" + `" $defaultValue) ) -}}
 {{- $defaultValue = (toPrettyJson (fromJson (trimAll "` + "`" + `" (default .Default .AutoDefault) ) ) ) -}}
@@ -310,6 +311,7 @@ func getValuesTableTemplates() string {
 {{ $defaultValue }}
 {{- end }}
 </pre>
+{{ end -}}
 {{ end }}
 
 {{ define "chart.valueExampleColumnRenderHtml" }}{{ with .Example }}<pre>{{ html . }}</pre>{{ end }}{{ end }}

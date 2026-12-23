@@ -184,6 +184,7 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 
 		if len(defaultCommentMatch) > 1 {
 			c.Default = defaultCommentMatch[1]
+			c.HasDefault = true
 			continue
 		}
 

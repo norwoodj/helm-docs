@@ -67,9 +67,9 @@ extraVolumes:
 
 ### Metadata tags (`@default`, `@example`, `@section`, `@extra`)
 
-The `# @default -- <value>`, `# @example -- <text>`, `# @section -- <Name>`, and `# @extra -- <Title>` tags accept flexible whitespace around the tag and `--`, and require a non-empty value after `--`. Malformed or empty tags (such as `# @default: foo`, `# @section Networking`, or `# @default --`) log a warning and are not recognized (leaking into `Description` inside a value comment or being ignored standalone).
+The `# @default -- <value>`, `# @example -- <text>`, `# @section -- <Name>`, and `# @extra -- <Title>` tags accept flexible whitespace around the tag and `--`, and require a non-empty value after `--`, except for `@default`. Malformed or empty tags (such as `# @default: foo`, `# @section Networking`, or `# @section --`) log a warning and are not recognized (leaking into `Description` inside a value comment or being ignored standalone).
 
-- `# @default -- <value>`: Overrides `Default` (place after the description line). Accepts raw Markdown. Standard Markdown tables render it as written, while the built-in HTML renderer (`chart.valueDefaultColumnRender`) parses backtick-wrapped defaults as JSON and turns non-JSON prose like `` `chart version` `` into `null`; leave prose unquoted.
+- `# @default -- <value>`: Overrides `Default` (place after the description line). Omit the value (`# @default --`) to leave the default empty; releases up to `v1.17.0-rc1` treat this as malformed. Accepts raw Markdown. Standard Markdown tables render it as written, while the built-in HTML renderer (`chart.valueDefaultColumnRender`) parses backtick-wrapped defaults as JSON and turns non-JSON prose like `` `chart version` `` into `null`; leave prose unquoted.
 - `# @example -- <text>` adds a single-line example after a value description. The Example column appears when at least one displayed value has an example.
 - `# @section -- <Section Name>`: Groups rows under `### <Section Name>` tables. Once any key uses `@section`, un-sectioned values move under `### Other Values`, which is always rendered after all named sections.
 - `# @extra -- <Title>`: Adds a `### <Title>` Markdown section after the values table (rendered alphabetically by title).
@@ -179,7 +179,7 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
 | Description shows only the last comment line (with stderr warning) | Repeated `# --` on continuation lines | Use `# --` on line 1 only; use `# ...` on continuations |
-| Tag text appears in `Description` (with stderr warning) | Malformed or empty `@default`, `@section`, or `@notationType` tag | Use `# @<tag> -- <non-empty value>` |
+| Tag text appears in `Description` (with stderr warning) | Malformed `@default`, or malformed or empty `@section` or `@notationType` tag | Use `# @<tag> -- <value>`; only `@default` accepts an empty value |
 | A value tag appears inside an extra section | The tag was placed after `@extra` | Place `@extra` after all value tags |
 | `### <Title>` missing from README | Malformed `@extra`, or custom template omits `chart.extras` | Check stderr for malformed/duplicate `@extra` and call `{{ template "chart.extras" . }}` |
 | Value description lost or trailing `@extra` text leaks into `Description` | Physical blank line inside `@extra`, or standalone `@extra` placed between keys above `# --` | Use bare `#` inside `@extra`; move standalone `@extra` blocks to the end of `values.yaml` |

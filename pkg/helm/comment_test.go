@@ -172,6 +172,15 @@ func TestParseCommentWarningsAndRawBoundaries(t *testing.T) {
 		assert.Contains(t, out, "Malformed @notationType annotation")
 	})
 
+	t.Run("default without a separator before the value warns", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{"# -- Image tag.", "# @default --foo"})
+		assert.Contains(t, buf.String(), "Malformed @default annotation")
+		assert.Equal(t, "", c.Default)
+		assert.False(t, c.HasDefault)
+		assert.Equal(t, "Image tag. @default --foo", c.Description)
+	})
+
 	t.Run("raw block preserves literal # -- and skips malformed tag warnings", func(t *testing.T) {
 		buf := captureWarnings(t)
 		key, c := helm.ParseComment([]string{
@@ -246,4 +255,19 @@ parent:
 	assert.Contains(t, buf.String(), "Malformed @extra annotation")
 	assert.NotContains(t, buf.String(), "MissingDashesInRaw")
 	assert.Equal(t, 1, strings.Count(buf.String(), "Malformed @extra annotation"))
+}
+
+func TestParseCommentEmptyDefault(t *testing.T) {
+	buf := captureWarnings(t)
+	for _, line := range []string{"# @default --", "# @default -- ", "#  @default   --"} {
+		_, c := helm.ParseComment([]string{"# -- Some object.", line})
+		assert.Equal(t, "Some object.", c.Description, "line %q", line)
+		assert.Equal(t, "", c.Default, "line %q", line)
+		assert.True(t, c.HasDefault, "line %q", line)
+	}
+
+	_, c := helm.ParseComment([]string{"# -- Some object.", "# @default -- previous", "# @default --"})
+	assert.Equal(t, "", c.Default)
+	assert.True(t, c.HasDefault)
+	assert.Empty(t, buf.String())
 }
