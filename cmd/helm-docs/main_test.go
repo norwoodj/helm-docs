@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -320,30 +321,41 @@ func TestResolveVersion(t *testing.T) {
 	require.Empty(t, resolveVersion("", "v1.2.4+dirty"))
 }
 
+func runCheckCommand(t *testing.T, root string, want int, out io.Writer, args ...string) string {
+	t.Helper()
+	defer viper.Reset()
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	var stderr strings.Builder
+	cmd.SetOut(out)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs(append([]string{"-c", root}, args...))
+	err = cmd.Execute()
+	require.Equal(t, want, exitCode(err), "args %v: %v", args, err)
+	return stderr.String()
+}
+
 func TestCheck(t *testing.T) {
 	root := t.TempDir()
 	first := filepath.Join(root, "first")
 	second := filepath.Join(root, "second")
 	for _, chart := range []string{first, second} {
 		require.NoError(t, os.CopyFS(chart, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+		require.NoError(t, os.WriteFile(filepath.Join(chart, "README.md.gotmpl"), []byte("new\n"), 0o644))
 	}
+	var stdout strings.Builder
 	run := func(want int, args ...string) string {
 		t.Helper()
-		defer viper.Reset()
-		cmd, err := newHelmDocsCommand(helmDocs)
-		require.NoError(t, err)
-		var stderr strings.Builder
-		cmd.SetErr(&stderr)
-		cmd.SetArgs(append([]string{"-c", root}, args...))
-		err = cmd.Execute()
-		require.Equal(t, want, exitCode(err), "args %v: %v", args, err)
-		return stderr.String()
+		stdout.Reset()
+		return runCheckCommand(t, root, want, &stdout, args...)
 	}
 
 	run(0, "-o", "docs.md")
 	library := filepath.Join(root, "library")
 	require.NoError(t, os.CopyFS(library, os.DirFS("../../example-charts/umbrella/charts/library")))
 	run(0, "--check", "-o", "docs.md")
+	run(0, "--check", "--diff", "-o", "docs.md")
+	require.Empty(t, stdout.String())
 	require.Contains(t, run(1, "--check", "-g", library), filepath.Join(library, "values.yaml"))
 	require.Contains(t, run(1, "--check", "-f", "custom.yaml"), filepath.Join(library, "custom.yaml"))
 
@@ -351,6 +363,13 @@ func TestCheck(t *testing.T) {
 	missing := filepath.Join(second, "README.md")
 	require.NoError(t, os.WriteFile(outdated, []byte("old"), 0o644))
 	message := run(2, "--check")
+	require.Empty(t, stdout.String())
+	require.Contains(t, message, outdated)
+	require.Contains(t, message, missing)
+	const firstDiff = "--- a/first/README.md\n+++ b/first/README.md\n@@ -1,1 +1,1 @@\n-old\n\\ No newline at end of file\n+new\n"
+	const secondDiff = "--- /dev/null\n+++ b/second/README.md\n@@ -0,0 +1,1 @@\n+new\n"
+	message = run(2, "--check", "--diff")
+	require.Equal(t, firstDiff+secondDiff, stdout.String())
 	require.Contains(t, message, outdated)
 	require.Contains(t, message, missing)
 	content, err := os.ReadFile(outdated)
@@ -359,19 +378,91 @@ func TestCheck(t *testing.T) {
 	require.NoFileExists(t, missing)
 	require.Contains(t, run(1, "--check", "-d"), "--dry-run")
 
+	checkFailure := func(diagnostic string) {
+		t.Helper()
+		message := run(1, "--check")
+		require.Empty(t, stdout.String())
+		require.Contains(t, message, outdated)
+		require.Contains(t, message, diagnostic)
+		message = run(1, "--check", "--diff")
+		require.Equal(t, firstDiff, stdout.String())
+		require.Contains(t, message, outdated)
+		require.Contains(t, message, diagnostic)
+	}
 	require.NoError(t, os.Mkdir(missing, 0o755))
-	message = run(1, "--check")
-	require.Contains(t, message, outdated)
-	require.Contains(t, message, missing)
+	checkFailure(missing)
 
 	require.NoError(t, os.WriteFile(filepath.Join(second, "values.yaml"), []byte("bad: ["), 0o644))
 	run(0, "--check", "-o", "docs.md", "-g", first)
-	message = run(1, "--check")
-	require.Contains(t, message, second)
-	require.Contains(t, message, outdated)
+	checkFailure("parsing chart " + second)
 	require.Contains(t, run(1, "--check", "-g", second), second)
 	require.Contains(t, run(1, "--check", "-g", first, "-x"), "values without documentation")
 	require.Contains(t, run(1, "--check", "-g", first+",absent"), "absent")
+}
+
+func TestDiffRequiresCheck(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.CopyFS(root, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+	path := filepath.Join(root, "README.md")
+	require.NoError(t, os.WriteFile(path, []byte("local"), 0o600))
+	invalid := func(args ...string) {
+		t.Helper()
+		var stdout strings.Builder
+		require.Contains(t, runCheckCommand(t, root, 1, &stdout, args...), "--diff requires --check")
+		require.Empty(t, stdout.String())
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, "local", string(content))
+	}
+	invalid("--diff")
+	invalid("--dry-run", "--diff")
+	t.Setenv("HELM_DOCS_DIFF", "true")
+	invalid()
+	t.Setenv("HELM_DOCS_CHECK", "true")
+	invalid("--check=false")
+	var stdout strings.Builder
+	runCheckCommand(t, root, 2, &stdout)
+	require.Contains(t, stdout.String(), "--- a/README.md\n+++ b/README.md\n")
+	runCheckCommand(t, root, 0, io.Discard, "--check=false", "--diff=false")
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NotEqual(t, "local", string(content))
+}
+
+type failingWriter struct {
+	writes int
+}
+
+func (w *failingWriter) Write([]byte) (int, error) {
+	w.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestCheckDiffParallelOutput(t *testing.T) {
+	root := t.TempDir()
+	var want strings.Builder
+	var paths []string
+	for i := range 12 {
+		name := fmt.Sprintf("app-%02d", i)
+		dir := filepath.Join(root, name)
+		paths = append(paths, filepath.Join(dir, "docs", "values.md"))
+		require.NoError(t, os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md.gotmpl"), []byte(name), 0o600))
+		fmt.Fprintf(&want, "--- /dev/null\n+++ b/%s/docs/values.md\n@@ -0,0 +1,1 @@\n+%s\n", name, name)
+	}
+	args := []string{"--check", "--diff", "-o", "docs/values.md"}
+	for range 5 {
+		var stdout strings.Builder
+		runCheckCommand(t, root, 2, &stdout, args...)
+		require.Equal(t, want.String(), stdout.String())
+	}
+	var out failingWriter
+	message := runCheckCommand(t, root, 1, &out, args...)
+	require.Equal(t, 1, out.writes)
+	require.Equal(t, 1, strings.Count(message, io.ErrClosedPipe.Error()))
+	for _, path := range paths {
+		require.Contains(t, message, "missing or outdated documentation: "+path)
+	}
 }
 
 func TestVersionFooter(t *testing.T) {
