@@ -8,6 +8,7 @@
 
 - Preserve value descriptions and `@extra` sections when `values.yaml` contains a line of 64 KiB or more ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
 - Apply Helm's YAML merge (`<<`) precedence to the Values table and JSON defaults. Strict mode skips `<<` and checks each merged key once, at its definition or first visible use ([#459](https://github.com/norwoodj/helm-docs/pull/459)).
+- Recognize semantic version prerelease tags from Go build info in `--version` and README footers, and keep `--version`/`-v` available on development builds ([#452](https://github.com/norwoodj/helm-docs/pull/452)).
 
 ## 1.17.0-rc1 (2026-12-20)
 

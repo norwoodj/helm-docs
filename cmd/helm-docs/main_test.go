@@ -312,12 +312,65 @@ dependencies:
 	require.Equal(t, metadata, string(source))
 }
 
-func TestResolveVersion(t *testing.T) {
-	require.Equal(t, "1.2.3", resolveVersion("1.2.3", "v1.2.4"))
-	require.Equal(t, "1.2.4", resolveVersion("", "v1.2.4"))
-	require.Empty(t, resolveVersion("", "(devel)"))
-	require.Empty(t, resolveVersion("", "v1.2.5-0.20261217000000-abcdef123456"))
-	require.Empty(t, resolveVersion("", "v1.2.4+dirty"))
+var versionCases = []struct {
+	name, injected, moduleVersion, footer, cli string
+}{
+	{"stable", "", "v1.2.4", "1.2.4", "1.2.4"},
+	{"release candidate", "", "v1.17.0-rc1", "1.17.0-rc1", "1.17.0-rc1"},
+	{"alpha", "", "v1.17.0-alpha.1", "1.17.0-alpha.1", "1.17.0-alpha.1"},
+	{"pseudo", "", "v1.2.5-0.20261217000000-abcdef123456", "", "v1.2.5-0.20261217000000-abcdef123456"},
+	{"untagged", "", "v0.0.0-20261217000000-abcdef123456", "", "v0.0.0-20261217000000-abcdef123456"},
+	{"prerelease pseudo", "", "v1.17.0-rc1.0.20261220000000-abcdef123456", "", "v1.17.0-rc1.0.20261220000000-abcdef123456"},
+	{"development", "", "(devel)", "", "(devel)"},
+	{"dirty", "", "v1.2.4+dirty", "", "v1.2.4+dirty"},
+	{"empty", "", "", "", "devel"},
+	{"injected", "1.2.3", "v1.2.4", "1.2.3", "1.2.3"},
+	{"injected tag", "v1.17.0-rc1", "v1.2.4", "1.17.0-rc1", "1.17.0-rc1"},
+	{"injected pseudo", "v1.2.5-0.20261217000000-abcdef123456", "v1.2.4", "", "v1.2.5-0.20261217000000-abcdef123456"},
+	{"custom", "vendor-build", "v1.2.4", "vendor-build", "vendor-build"},
+}
+
+func TestResolveVersions(t *testing.T) {
+	for _, tc := range versionCases {
+		footer, cli := resolveVersions(tc.injected, tc.moduleVersion)
+		require.Equal(t, tc.footer, footer, tc.name)
+		require.Equal(t, tc.cli, cli, tc.name)
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	previousVersion, previousCLI := version, cliVersion
+	t.Cleanup(func() {
+		version, cliVersion = previousVersion, previousCLI
+	})
+
+	checkFlags := func(name, want string) {
+		for _, flag := range []string{"--version", "-v"} {
+			t.Run(name+"/"+flag, func(t *testing.T) {
+				t.Cleanup(viper.Reset)
+				cmd, err := newHelmDocsCommand(func(*cobra.Command, []string) error {
+					t.Fatal("version flag ran documentation generation")
+					return nil
+				})
+				require.NoError(t, err)
+				var stdout strings.Builder
+				cmd.SetOut(&stdout)
+				cmd.SetArgs([]string{flag})
+				require.Zero(t, exitCode(cmd.Execute()))
+				require.Equal(t, "helm-docs version "+want, strings.TrimSpace(stdout.String()))
+			})
+		}
+	}
+
+	for _, tc := range versionCases {
+		version, cliVersion = resolveVersions(tc.injected, tc.moduleVersion)
+		checkFlags(tc.name, tc.cli)
+	}
+
+	version, cliVersion = "", ""
+	checkFlags("direct command", "devel")
+	version = "v1.17.0-rc1"
+	checkFlags("direct command with injected tag", "1.17.0-rc1")
 }
 
 func TestCheck(t *testing.T) {
@@ -376,24 +429,33 @@ func TestCheck(t *testing.T) {
 
 func TestVersionFooter(t *testing.T) {
 	t.Setenv("HELM_DOCS_SKIP_VERSION_FOOTER", "")
-	previousVersion := version
-	t.Cleanup(func() { version = previousVersion })
+	previousVersion, previousCLI := version, cliVersion
+	t.Cleanup(func() { version, cliVersion = previousVersion, previousCLI })
 
+	const (
+		stableLink  = "[helm-docs v1.2.3](https://github.com/norwoodj/helm-docs/releases/v1.2.3)"
+		rcLink      = "[helm-docs v1.17.0-rc1](https://github.com/norwoodj/helm-docs/releases/v1.17.0-rc1)"
+		projectLink = "[helm-docs](https://github.com/norwoodj/helm-docs)"
+	)
 	for _, tc := range []struct {
-		name, buildVersion   string
-		flags                []string
-		skipFooterVersionEnv string
-		link                 string
+		name, buildVersion, wantVersion string
+		flags                           []string
+		skipFooterVersionEnv            string
+		link, customLink                string
 	}{
-		{"default", "1.2.3", nil, "", "[helm-docs v1.2.3](https://github.com/norwoodj/helm-docs/releases/v1.2.3)"},
-		{"without version", "1.2.3", []string{"--skip-footer-version"}, "", "[helm-docs](https://github.com/norwoodj/helm-docs)"},
-		{"hidden", "1.2.3", []string{"--skip-version-footer"}, "", ""},
-		{"unversioned build", "", nil, "true", "[helm-docs](https://github.com/norwoodj/helm-docs)"},
-		{"hidden takes priority", "1.2.3", []string{"--skip-version-footer", "--skip-footer-version"}, "", ""},
+		{"default", "1.2.3", "1.2.3", nil, "", stableLink, stableLink},
+		{"prerelease", "1.17.0-rc1", "1.17.0-rc1", nil, "", rcLink, rcLink},
+		{"injected tag", "v1.17.0-rc1", "1.17.0-rc1", nil, "", rcLink, rcLink},
+		{"injected pseudo", "v1.2.5-0.20261217000000-abcdef123456", "", nil, "", "", ""},
+		{"no release", "", "", []string{"--skip-version-footer=false", "--skip-footer-version=false"}, "", "", ""},
+		{"without version", "1.2.3", "1.2.3", []string{"--skip-footer-version"}, "", projectLink, projectLink},
+		{"hidden", "1.2.3", "1.2.3", []string{"--skip-version-footer"}, "", "", stableLink},
+		{"unversioned build", "", "", nil, "true", projectLink, projectLink},
+		{"hidden takes priority", "1.2.3", "1.2.3", []string{"--skip-version-footer", "--skip-footer-version"}, "", "", projectLink},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HELM_DOCS_SKIP_FOOTER_VERSION", tc.skipFooterVersionEnv)
-			version = tc.buildVersion
+			version, cliVersion = resolveVersions(tc.buildVersion, "")
 			t.Cleanup(viper.Reset)
 			root := t.TempDir()
 			require.NoError(t, os.CopyFS(root, os.DirFS(filepath.Join("testdata", "skip-version-footer"))))
@@ -404,9 +466,21 @@ func TestVersionFooter(t *testing.T) {
 
 			doc, err := os.ReadFile(filepath.Join(root, "README.md"))
 			require.NoError(t, err)
+			require.NotContains(t, string(doc), "helm-docs vv")
 			_, footer, found := strings.Cut(string(doc), "Autogenerated from chart metadata using ")
 			require.Equal(t, tc.link != "", found)
 			require.Equal(t, tc.link, strings.TrimSpace(footer))
+
+			custom := `version=[{{ template "helm-docs.version" . }}]{{ template "helm-docs.versionFooter" . }}`
+			require.NoError(t, os.WriteFile(filepath.Join(root, "README.md.gotmpl"), []byte(custom), 0o600))
+			require.NoError(t, cmd.Execute())
+			doc, err = os.ReadFile(filepath.Join(root, "README.md"))
+			require.NoError(t, err)
+			require.NotContains(t, string(doc), "helm-docs vv")
+			require.Contains(t, string(doc), "version=["+tc.wantVersion+"]")
+			_, footer, found = strings.Cut(string(doc), "Autogenerated from chart metadata using ")
+			require.Equal(t, tc.customLink != "", found)
+			require.Equal(t, tc.customLink, strings.TrimSpace(footer))
 		})
 	}
 }
