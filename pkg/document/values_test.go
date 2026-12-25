@@ -1,6 +1,7 @@
 package document
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,6 +36,46 @@ func parseYamlValues(yamlValues string) *yaml.Node {
 	}
 
 	return chartValues.Content[0]
+}
+
+func TestStrictSkipChildrenPreservesValuesTable(t *testing.T) {
+	warnings := captureDocumentWarnings(t)
+	info, err := helm.ParseArchivedChart("demo", map[string][]byte{
+		filepath.Join("demo", "Chart.yaml"): []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+		filepath.Join("demo", "values.yaml"): []byte(`
+# -- Database subchart overrides
+database:
+  replicas: 2
+  # -- Enable replication
+  # @default invalid
+  enabled: true
+  # -- Storage settings
+  storage:
+    size: 1Gi
+# -- Ingress hosts
+hosts:
+  - host: one
+    # hosts[0].port -- Public port
+    port: 80
+  - host: two
+`),
+	})
+	require.NoError(t, err)
+	require.NoError(t, helm.CheckDocumentation(info.ChartValues, info.ChartValuesDescriptions, helm.ChartValuesDocumentationParsingConfig{
+		StrictMode:                     true,
+		SkipChildrenOfDocumentedValues: true,
+	}))
+	require.Empty(t, warnings.String())
+
+	rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+	require.NoError(t, err)
+	require.Len(t, rows, 5)
+	var keys []string
+	for _, row := range rows {
+		keys = append(keys, row.Key)
+	}
+	require.ElementsMatch(t, []string{"database", "database.enabled", "database.storage", "hosts", "hosts[0].port"}, keys)
+	require.Equal(t, 1, strings.Count(warnings.String(), "Malformed @default annotation"))
 }
 
 func TestEmptyValues(t *testing.T) {

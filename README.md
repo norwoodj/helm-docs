@@ -675,6 +675,19 @@ The default patterns for `-z` are `.*service\.type`, `.*image\.repository`, and 
 An exact `-y` match exempts only that key. Its children still need descriptions.
 Strict mode uses dots as path separators, so `-y a.b` matches both a nested key and a top-level key named `a.b`.
 
+Use `helm-docs -x --strict-skip-children` to let a description on a map, list, or list item cover all keys beneath it.
+For example, this description covers the database subchart's overrides, including `database.storage.size`.
+
+```yaml
+# -- Overrides for the database subchart
+database:
+  storage:
+    size: 10Gi
+```
+
+The description must contain text. Empty comments, type declarations alone, and `-y` or `-z` exemptions on the parent
+still leave its children subject to checks. Explicitly documented children still appear in the Values table.
+
 ### Pre-commit hook
 
 To regenerate chart READMEs on commit, [install pre-commit](https://pre-commit.com/#install).

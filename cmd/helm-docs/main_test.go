@@ -229,6 +229,8 @@ func TestGenerationFailures(t *testing.T) {
 }
 
 func TestStrictModeChartSelection(t *testing.T) {
+	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "")
+	t.Setenv("HELM_DOCS_DOCUMENTATION_STRICT_MODE", "")
 	root := t.TempDir()
 	valid := filepath.Join(root, "valid")
 	missing := filepath.Join(root, "missing")
@@ -256,8 +258,28 @@ func TestStrictModeChartSelection(t *testing.T) {
 
 	require.NoError(t, run("-x", "-g", valid))
 	require.ErrorContains(t, run("-x", "-g", missing, "-d"), "port")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# -- Network settings
+# @section -- Network
+service:
+  port: 80
+  # -- Enable TLS
+  tls: true
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "README.md.gotmpl"), []byte(`{{ range .Sections.Sections }}{{ .SectionName }}{{ range .SectionItems }} {{ .Key }}{{ end }}{{ end }}`), 0o644))
+	require.ErrorContains(t, run("-x", "-g", valid), "service.port")
+	require.NoError(t, run("-x", "--strict-skip-children", "-g", valid, "--inherit-sections"))
+	readme, err := os.ReadFile(filepath.Join(valid, "README.md"))
+	require.NoError(t, err)
+	require.Equal(t, "Network service service.tls", strings.TrimSpace(string(readme)))
+	require.NoFileExists(t, filepath.Join(missing, "README.md"))
+	require.ErrorContains(t, run("-x", "--strict-skip-children", "-g", missing), "port")
+	require.NoError(t, run("--strict-skip-children", "-d"))
+
 	require.NoError(t, run())
 	require.FileExists(t, filepath.Join(missing, "README.md"))
+	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "true")
+	require.NoError(t, run("-x", "-g", valid))
 }
 
 func TestChartVersion(t *testing.T) {

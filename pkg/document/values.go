@@ -37,26 +37,11 @@ const (
 var markdownTableEscaper = strings.NewReplacer(`\\`, `\\`, `\|`, `\|`, "|", `\|`)
 
 func formatNextListKeyPrefix(prefix string, index int) string {
-	return fmt.Sprintf("%s[%d]", prefix, index)
+	return helm.FormatNextListKeyPrefix(prefix, index)
 }
 
 func formatNextObjectKeyPrefix(prefix string, key string) string {
-	var escapedKey string
-	var nextPrefix string
-
-	if strings.Contains(key, ".") || strings.Contains(key, " ") {
-		escapedKey = fmt.Sprintf(`"%s"`, key)
-	} else {
-		escapedKey = key
-	}
-
-	if prefix != "" {
-		nextPrefix = fmt.Sprintf("%s.%s", prefix, escapedKey)
-	} else {
-		nextPrefix = escapedKey
-	}
-
-	return nextPrefix
+	return helm.FormatNextObjectKeyPrefix(prefix, key)
 }
 
 func getTypeName(value interface{}) string {

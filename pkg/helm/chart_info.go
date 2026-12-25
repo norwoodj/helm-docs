@@ -97,9 +97,10 @@ type ChartDocumentationInfo struct {
 }
 
 type ChartValuesDocumentationParsingConfig struct {
-	StrictMode                 bool
-	AllowedMissingValuePaths   []string
-	AllowedMissingValueRegexps []*regexp.Regexp
+	StrictMode                     bool
+	AllowedMissingValuePaths       []string
+	AllowedMissingValueRegexps     []*regexp.Regexp
+	SkipChildrenOfDocumentedValues bool
 }
 
 func requirementKey(requirement ChartRequirementsItem) string {
@@ -177,7 +178,7 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	if !config.StrictMode || rootNode == nil || len(rootNode.Content) == 0 {
 		return nil
 	}
-	valuesWithoutDocs := collectValuesWithoutDoc(rootNode.Content[0], comments, make([]string, 0))
+	valuesWithoutDocs := collectValuesWithoutDoc(rootNode.Content[0], comments, nil, "", config.SkipChildrenOfDocumentedValues)
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
 	for _, valueWithoutDoc := range valuesWithoutDocs {
 		ignored := false
@@ -197,31 +198,54 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	return nil
 }
 
-func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDescription, currentPath []string) []string {
+func hasNonEmptyDescription(desc ChartValueDescription) bool {
+	return strings.TrimSpace(desc.Description) != ""
+}
+
+// Strict diagnostics and exemptions use dot-joined paths (hosts.[0].host).
+// Named comments can also use the Values table spelling (hosts[0].host).
+func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDescription, strictPath []string, renderPath string, skipChildren bool) []string {
 	valuesWithoutDocs := make([]string, 0)
 	switch node.Kind {
 	case yaml.MappingNode:
 		for i := 0; i < len(node.Content); i += 2 {
 			keyNode, valueNode := node.Content[i], node.Content[i+1]
-			currentPath = append(currentPath, keyNode.Value)
-			pathString := strings.Join(currentPath, ".")
+			childPath := append(strictPath, keyNode.Value)
+			pathString := strings.Join(childPath, ".")
+			legacyStrict, hasLegacyStrict := comments[pathString]
 			// Rendering reports comment warnings, so keep the strict check silent.
-			if _, ok := comments[pathString]; !ok && strings.TrimSpace(parseNodeComment(keyNode, false).Description) == "" {
+			hasNodeDesc := hasNonEmptyDescription(parseNodeComment(keyNode, false))
+			var childRenderPath string
+			if skipChildren {
+				childRenderPath = FormatNextObjectKeyPrefix(renderPath, keyNode.Value)
+				legacyRender, hasLegacyRender := comments[childRenderPath]
+				if hasNodeDesc || (hasLegacyStrict && hasNonEmptyDescription(legacyStrict)) ||
+					(hasLegacyRender && hasNonEmptyDescription(legacyRender)) {
+					continue
+				}
+			}
+			// An empty legacy comment still satisfies the key itself.
+			if !hasLegacyStrict && !hasNodeDesc {
 				valuesWithoutDocs = append(valuesWithoutDocs, pathString)
 			}
 
-			childValuesWithoutDoc := collectValuesWithoutDoc(valueNode, comments, currentPath)
+			childValuesWithoutDoc := collectValuesWithoutDoc(valueNode, comments, childPath, childRenderPath, skipChildren)
 			valuesWithoutDocs = append(valuesWithoutDocs, childValuesWithoutDoc...)
-
-			currentPath = currentPath[:len(currentPath)-1]
 		}
 	case yaml.SequenceNode:
-		for i := 0; i < len(node.Content); i++ {
-			valueNode := node.Content[i]
-			currentPath = append(currentPath, fmt.Sprintf("[%d]", i))
-			childValuesWithoutDoc := collectValuesWithoutDoc(valueNode, comments, currentPath)
+		for i, valueNode := range node.Content {
+			childPath := append(strictPath, fmt.Sprintf("[%d]", i))
+			var childRenderPath string
+			if skipChildren {
+				childRenderPath = FormatNextListKeyPrefix(renderPath, i)
+				nodeDesc := parseNodeComment(valueNode, false)
+				legacyRender, hasLegacyRender := comments[childRenderPath]
+				if hasNonEmptyDescription(nodeDesc) || (hasLegacyRender && hasNonEmptyDescription(legacyRender)) {
+					continue
+				}
+			}
+			childValuesWithoutDoc := collectValuesWithoutDoc(valueNode, comments, childPath, childRenderPath, skipChildren)
 			valuesWithoutDocs = append(valuesWithoutDocs, childValuesWithoutDoc...)
-			currentPath = currentPath[:len(currentPath)-1]
 		}
 	}
 	return valuesWithoutDocs
