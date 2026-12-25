@@ -19,6 +19,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"golang.org/x/mod/module"
 
 	"github.com/norwoodj/helm-docs/pkg/document"
 	"github.com/norwoodj/helm-docs/pkg/helm"
@@ -275,23 +276,37 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	return generationErr
 }
 
-// Match the tags produced by scripts/release so pseudo-versions never become release links.
-var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+// The tag syntax in scripts/release also matches Go pseudo-versions.
+var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$`)
 
 func resolveVersion(injected, moduleVersion string) string {
 	if injected != "" {
+		if releaseTag.MatchString(injected) && !module.IsPseudoVersion(injected) {
+			return strings.TrimPrefix(injected, "v")
+		}
 		return injected
 	}
-	if releaseTag.MatchString(moduleVersion) {
+	if releaseTag.MatchString(moduleVersion) && !module.IsPseudoVersion(moduleVersion) {
 		return strings.TrimPrefix(moduleVersion, "v")
 	}
 	return ""
 }
 
+func resolveCLIVersion(injected, moduleVersion string) string {
+	if v := resolveVersion(injected, moduleVersion); v != "" {
+		return v
+	}
+	if moduleVersion != "" {
+		return moduleVersion
+	}
+	return "devel"
+}
+
 func main() {
 	if info, ok := debug.ReadBuildInfo(); ok {
-		version = resolveVersion(version, info.Main.Version)
+		buildModuleVersion = info.Main.Version
 	}
+	version = resolveVersion(version, buildModuleVersion)
 
 	command, err := newHelmDocsCommand(helmDocs)
 	if err != nil {
