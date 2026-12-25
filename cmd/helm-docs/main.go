@@ -70,9 +70,10 @@ func getDocumentationParsingConfigFromArgs() (helm.ChartValuesDocumentationParsi
 		regexps = append(regexps, regex)
 	}
 	return helm.ChartValuesDocumentationParsingConfig{
-		StrictMode:                 viper.GetBool("documentation-strict-mode"),
-		AllowedMissingValuePaths:   viper.GetStringSlice("documentation-strict-ignore-absent"),
-		AllowedMissingValueRegexps: regexps,
+		StrictMode:                     viper.GetBool("documentation-strict-mode"),
+		AllowedMissingValuePaths:       viper.GetStringSlice("documentation-strict-ignore-absent"),
+		AllowedMissingValueRegexps:     regexps,
+		SkipChildrenOfDocumentedValues: viper.GetBool("strict-skip-children"),
 	}, nil
 }
 

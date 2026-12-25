@@ -66,6 +66,7 @@ func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cob
 	command.PersistentFlags().BoolP("document-dependency-values", "u", false, "For charts with dependencies, include the dependency values in the chart values documentation")
 	command.PersistentFlags().StringSliceP("chart-to-generate", "g", []string{}, "List of charts that will have documentation generated. Comma separated, no space. Empty list - generate for all charts in chart-search-root")
 	command.PersistentFlags().BoolP("documentation-strict-mode", "x", false, "Skip selected charts with undocumented values and exit with a nonzero status")
+	command.PersistentFlags().Bool("strict-skip-children", false, "with strict mode enabled, skip checks for missing descriptions beneath documented maps and lists, including documented list items")
 	command.PersistentFlags().StringSliceP("documentation-strict-ignore-absent", "y", []string{"service.type", "image.repository", "image.tag"}, "A comma separate values which are allowed not to be documented in strict mode")
 	command.PersistentFlags().StringSliceP("documentation-strict-ignore-absent-regex", "z", []string{".*service\\.type", ".*image\\.repository", ".*image\\.tag"}, "A comma separate values which are allowed not to be documented in strict mode")
 	command.PersistentFlags().Bool("skip-version-footer", false, "if true the helm-docs version footer will not be shown in the default README template")

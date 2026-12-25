@@ -36,29 +36,6 @@ const (
 // Consume pairs of backslashes first so only unescaped pipes get a backslash.
 var markdownTableEscaper = strings.NewReplacer(`\\`, `\\`, `\|`, `\|`, "|", `\|`)
 
-func formatNextListKeyPrefix(prefix string, index int) string {
-	return fmt.Sprintf("%s[%d]", prefix, index)
-}
-
-func formatNextObjectKeyPrefix(prefix string, key string) string {
-	var escapedKey string
-	var nextPrefix string
-
-	if strings.Contains(key, ".") || strings.Contains(key, " ") {
-		escapedKey = fmt.Sprintf(`"%s"`, key)
-	} else {
-		escapedKey = key
-	}
-
-	if prefix != "" {
-		nextPrefix = fmt.Sprintf("%s.%s", prefix, escapedKey)
-	} else {
-		nextPrefix = escapedKey
-	}
-
-	return nextPrefix
-}
-
 func getTypeName(value interface{}) string {
 	switch value.(type) {
 	case bool:
@@ -341,7 +318,7 @@ func createValueRowsFromList(
 
 	// Generate documentation rows for all list items and their potential sub-fields
 	for i, v := range values.Content {
-		nextPrefix := formatNextListKeyPrefix(prefix, i)
+		nextPrefix := helm.FormatNextListKeyPrefix(prefix, i)
 		valueRowsForListField, err := createValueRowsFromField(nextPrefix, v, v, keysToDescriptions, options)
 
 		if err != nil {
@@ -434,7 +411,7 @@ func createValueRowsFromObject(
 	}
 
 	for _, entry := range entries {
-		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, entry.Key.Value)
+		nextPrefix := helm.FormatNextObjectKeyPrefix(nextPrefix, entry.Key.Value)
 		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, entry.Key, entry.Value, keysToDescriptions, options)
 
 		if err != nil {
