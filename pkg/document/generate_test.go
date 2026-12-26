@@ -36,6 +36,36 @@ func TestApplyMarkDownFormat_SingleTrailingNewline(t *testing.T) {
 	}
 }
 
+func TestDocumentationOutdatedError(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	viper.Set("check", true)
+	viper.Set("values-file", "values.yaml")
+	viper.Set("output-file", "docs.md")
+	root := t.TempDir()
+	path := filepath.Join(root, "docs.md")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: app\nversion: 1.0.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte("{}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "docs.gotmpl"), []byte("new \n\n"), 0o600))
+	info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{})
+	require.NoError(t, err)
+	check := func(diff bool) *DocumentationOutdatedError {
+		t.Helper()
+		viper.Set("diff", diff)
+		err := GenerateDocumentation(info, root, []string{"docs.gotmpl"}, false, "", "flat-square", nil, true)
+		require.EqualError(t, err, "missing or outdated documentation: "+path)
+		require.ErrorIs(t, err, ErrDocumentationOutdated)
+		var outdated *DocumentationOutdatedError
+		require.ErrorAs(t, err, &outdated)
+		require.Equal(t, path, outdated.Path)
+		return outdated
+	}
+	require.Nil(t, check(false).Diff)
+	require.Equal(t, "--- /dev/null\n+++ b/docs.md\n@@ -0,0 +1,1 @@\n+new\n", string(check(true).Diff))
+	require.NoError(t, os.WriteFile(path, []byte("old\n"), 0o600))
+	require.Nil(t, check(false).Diff)
+	require.Equal(t, "--- a/docs.md\n+++ b/docs.md\n@@ -1,1 +1,1 @@\n-old\n+new\n", string(check(true).Diff))
+}
+
 func TestEmptyValuesDocument(t *testing.T) {
 	viper.Set("values-file", "values.yaml")
 	t.Cleanup(viper.Reset)

@@ -47,6 +47,7 @@ func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cob
 	command.PersistentFlags().StringP("chart-search-root", "c", ".", "directory to search recursively within for charts")
 	command.PersistentFlags().String("chart-version", "", "override the chart version in generated documentation (requires exactly one selected chart)")
 	command.PersistentFlags().Bool("check", false, "compare generated documentation with existing files without writing them (exit 2 for missing or outdated files, 1 for errors)")
+	command.PersistentFlags().Bool("diff", false, "print a unified diff for missing or outdated files (requires --check)")
 	command.PersistentFlags().BoolP("dry-run", "d", false, "don't actually render any markdown files just print to stdout passed")
 	command.PersistentFlags().Bool("ignore-non-descriptions", false, "ignore values without a comment, this values will not be included in the README")
 	command.PersistentFlags().Bool("include-ignored-values", false, "include values marked with @ignore or @ignored")

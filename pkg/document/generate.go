@@ -24,10 +24,25 @@ func PrintDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, char
 // ErrDocumentationOutdated indicates a missing or outdated output file in check mode.
 var ErrDocumentationOutdated = errors.New("missing or outdated documentation")
 
+// DocumentationOutdatedError describes a missing or outdated output file in check mode,
+// optionally carrying a unified diff when diff output is requested.
+type DocumentationOutdatedError struct {
+	Path string
+	Diff []byte
+}
+
+func (e *DocumentationOutdatedError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrDocumentationOutdated, e.Path)
+}
+
+func (e *DocumentationOutdatedError) Unwrap() error {
+	return ErrDocumentationOutdated
+}
+
 // GenerateDocumentation renders a chart before writing to its output file or,
 // for a dry run, stdout. It returns rendering and output errors with the chart path.
 // In check mode it compares the rendered bytes with the output file without
-// writing and wraps ErrDocumentationOutdated with the path on a mismatch.
+// writing and returns a *DocumentationOutdatedError on a mismatch.
 func GenerateDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, chartSearchRoot string, templateFiles []string, dryRun bool, helmDocsVersion string, badgeStyle string, dependencyValues []DependencyValues, skipVersionFooter bool) error {
 	chartDir := chartDocumentationInfo.ChartDirectory
 	log.Infof("Generating README Documentation for chart %s", chartDir)
@@ -59,10 +74,18 @@ func GenerateDocumentation(chartDocumentationInfo helm.ChartDocumentationInfo, c
 		outputPath := filepath.Join(chartDir, viper.GetString("output-file"))
 		if viper.GetBool("check") {
 			existing, readErr := os.ReadFile(outputPath)
-			if errors.Is(readErr, os.ErrNotExist) || (readErr == nil && !bytes.Equal(existing, output.Bytes())) {
-				return fmt.Errorf("%w: %s", ErrDocumentationOutdated, outputPath)
+			missing := errors.Is(readErr, os.ErrNotExist)
+			if readErr != nil && !missing {
+				return readErr
 			}
-			return readErr
+			if !missing && bytes.Equal(existing, output.Bytes()) {
+				return nil
+			}
+			var diff []byte
+			if viper.GetBool("diff") {
+				diff = unifiedDiff(formatDiffPath(chartSearchRoot, outputPath), existing, missing, output.Bytes())
+			}
+			return &DocumentationOutdatedError{Path: outputPath, Diff: diff}
 		}
 		file, createErr := os.Create(outputPath)
 		if createErr != nil {

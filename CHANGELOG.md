@@ -3,6 +3,7 @@
 ### Features
 
 - Allow `# @default --` with no value to leave the default column empty.
+- Add `--check --diff` to print unified diffs for missing or outdated documentation.
 
 ## 1.17.0-rc1 (2026-12-20)
 

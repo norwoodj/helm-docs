@@ -21,6 +21,8 @@ Generate and maintain Helm chart `README.md` files from `Chart.yaml`, `values.ya
 4. Run the same command without `-d` to write files (`-x` alone overwrites `README.md` for every chart that passes validation).
 5. Inspect both `git status` (for newly created untracked READMEs) and `git diff` across `Key`, `Type`, `Default`, and `Description`.
 
+To review changes without writing files, run `helm-docs --check --diff`. Read unified diffs on stdout and diagnostics on stderr. Exit code `0` means all files match, `2` means files are missing or outdated, and `1` indicates an error even if some diffs were printed.
+
 ## Writing values.yaml comments
 
 ### Description comments and continuations
@@ -157,6 +159,8 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `-o`, `--output-file` | `README.md` | Output path relative to each chart directory |
 | `-f`, `--values-file` | `values.yaml` | Values file path relative to each chart directory |
 | `-d`, `--dry-run` | `false` | Print generated docs to stdout without writing files |
+| `--check` | `false` | Compare generated docs with files on disk without writing |
+| `--diff` | `false` | Print unified diffs for missing or outdated files to stdout (requires `--check`) |
 | `-s`, `--sort-values-order` | `alphanum` | Row order within tables: `alphanum` or `file` |
 | `-r`, `--sort-sections-order` | `file` | Section order when `@section` is used: `file` or `alphanum` |
 | `--ignore-non-descriptions` | `false` | Omit parent chart values that have no description comment |

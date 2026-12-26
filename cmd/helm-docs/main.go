@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path"
@@ -170,7 +172,7 @@ func (messages outdatedDocs) Error() string {
 	return strings.Join(messages, "\n")
 }
 
-func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int) error {
+func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int, out io.Writer) error {
 	templateFiles := viper.GetStringSlice("template-files")
 	badgeStyle := viper.GetString("badge-style")
 	skipVersionFooter := viper.GetBool("skip-version-footer")
@@ -194,7 +196,11 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		return fmt.Errorf("error parsing the linting config: %w", err)
 	}
 
-	var outdated outdatedDocs
+	type outdatedFile struct {
+		path, chartDir, message string
+		diff                    []byte
+	}
+	var files []outdatedFile
 	var failures []error
 	var mu sync.Mutex
 	parallelProcessIterable(documentationInfoToGenerate, parallelism, func(elem interface{}) {
@@ -218,16 +224,32 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		}
 		if err != nil {
 			mu.Lock()
-			if errors.Is(err, document.ErrDocumentationOutdated) {
-				outdated = append(outdated, err.Error())
+			var outdatedErr *document.DocumentationOutdatedError
+			if errors.As(err, &outdatedErr) {
+				files = append(files, outdatedFile{outdatedErr.Path, info.ChartDirectory, err.Error(), outdatedErr.Diff})
+			} else if errors.Is(err, document.ErrDocumentationOutdated) {
+				files = append(files, outdatedFile{chartDir: info.ChartDirectory, message: err.Error()})
 			} else {
 				failures = append(failures, err)
 			}
 			mu.Unlock()
 		}
 	})
-	if len(outdated) > 0 {
-		slices.Sort(outdated)
+	if len(files) > 0 {
+		slices.SortFunc(files, func(a, b outdatedFile) int {
+			return cmp.Or(cmp.Compare(a.path, b.path), cmp.Compare(a.chartDir, b.chartDir), cmp.Compare(a.message, b.message))
+		})
+		outdated := make(outdatedDocs, len(files))
+		printDiff := viper.GetBool("diff")
+		for i, file := range files {
+			outdated[i] = file.message
+			if printDiff && len(file.diff) > 0 {
+				if _, err := out.Write(file.diff); err != nil {
+					failures = append(failures, err)
+					printDiff = false
+				}
+			}
+		}
 		if len(failures) == 0 {
 			return outdated
 		}
@@ -237,13 +259,20 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 }
 
 func helmDocs(cmd *cobra.Command, _ []string) error {
-	cmd.SilenceUsage = true
+	var out io.Writer = os.Stdout
+	if cmd != nil {
+		cmd.SilenceUsage = true
+		out = cmd.OutOrStdout()
+	}
 	initializeCli()
 
 	chartSearchRoot := viper.GetString("chart-search-root")
 	dryRun := viper.GetBool("dry-run")
 	if dryRun && viper.GetBool("check") {
 		return errors.New("--check and --dry-run cannot be used together")
+	}
+	if viper.GetBool("diff") && !viper.GetBool("check") {
+		return errors.New("--diff requires --check")
 	}
 	if viper.IsSet("template-left-delimiter") != viper.IsSet("template-right-delimiter") {
 		return errors.New("--template-left-delimiter and --template-right-delimiter must be set together")
@@ -268,7 +297,7 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	}
 
 	// Check every readable chart even when another selected chart failed to parse.
-	generationErr := writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
+	generationErr := writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism, out)
 	if err != nil {
 		return errors.Join(err, generationErr)
 	}

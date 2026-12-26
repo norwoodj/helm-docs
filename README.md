@@ -628,6 +628,14 @@ See [example-charts/highlighted-values/README.md](./example-charts/highlighted-v
 **Unreleased** · Run `helm-docs --check` to compare generated documentation with `README.md` or the file set by `-o`.
 The command lists missing or outdated files without writing to disk. For `v1.16.1`, use the [GitHub Actions workflow](#check-chart-readmes-in-github-actions).
 
+Run `helm-docs --check --diff` to print a unified diff for each missing or outdated file to stdout, sorted by output path.
+Paths in the diff are relative to the chart search root (`-c`). Diagnostics, including the list of affected files, go to stderr.
+You can save the patch with `helm-docs --check --diff -c charts > docs.patch`.
+
+`--diff` requires `--check`. Both check modes use the same exit codes.
+If a chart fails or a write to stdout fails, helm-docs exits with `1`. Only successfully compared files produce diffs,
+and output stops at the first write error.
+
 | Exit code | Result |
 | --- | --- |
 | `0` | All selected files match. |
