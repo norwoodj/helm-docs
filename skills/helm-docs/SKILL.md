@@ -122,7 +122,8 @@ storageClass: ""
 Strict mode (`-x` / `--documentation-strict-mode`) has important caveats:
 
 - `-x` accepts `# -- Description` directly above a key and legacy named comments (`# path.to.key -- Description`).
-- `-x` checks every mapping key, including intermediate parent maps and mapping keys inside list items (using dot-joined paths such as `ports.[0].name`), even when a parent map has a comment.
+- By default, `-x` checks every mapping key, including intermediate parent maps and mapping keys inside list items (using dot-joined paths such as `ports.[0].name`), even when a parent map has a comment.
+- With `-x --strict-skip-children`, a nonempty description on a map, list, or list item covers its descendants. This also accepts named descriptions using Values table paths such as `# ports[0] -- Public port`. A description on the first field covers only that field and its descendants.
 - `-x` checks only selected charts when `-g` is set. For each chart with undocumented keys, it reports the chart path and keys and skips generation. It finishes valid charts and exits nonzero if any selected chart fails.
 - Default exemptions are `-y` (`service.type,image.repository,image.tag`) and `-z` (`.*service\.type,.*image\.repository,.*image\.tag`); pass `-y= -z=` to clear both. `-y` exempts only the matching path itself (not its child keys), and because paths are joined with `.`, `-y a.b` matches both nested `a.b` and a literal top-level key `a.b`.
 
@@ -165,6 +166,7 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `--skip-footer-version` | `false` | Keep the project link without the version number unless `--skip-version-footer` hides the footer |
 | `--skip-version-footer` | `false` | Omit the `helm-docs` version footer in the default template |
 | `-x`, `--documentation-strict-mode` | `false` | Skip charts with undocumented values and exit nonzero |
+| `--strict-skip-children` | `false` | With `-x`, skip checks beneath documented maps, lists, and list items |
 | `-y`, `--documentation-strict-ignore-absent` | `service.type,image.repository,image.tag` | Exact paths exempt from `-x` |
 | `-z`, `--documentation-strict-ignore-absent-regex` | `.*service\.type,.*image\.repository,.*image\.tag` | Regexes exempt from `-x` |
 
@@ -184,5 +186,5 @@ All flags map to `HELM_DOCS_<UPPER_SNAKE_CASE>` environment variables (for examp
 | `### <Title>` missing from README | Malformed `@extra`, or custom template omits `chart.extras` | Check stderr for malformed/duplicate `@extra` and call `{{ template "chart.extras" . }}` |
 | Value description lost or trailing `@extra` text leaks into `Description` | Physical blank line inside `@extra`, or standalone `@extra` placed between keys above `# --` | Use bare `#` inside `@extra`; move standalone `@extra` blocks to the end of `values.yaml` |
 | Undocumented leaf keys vanished from Values table | Parent map or list was given a description | Document each child leaf you want listed, or remove the parent comment |
-| `-x` reports a child key despite a `# --` comment on its parent | Strict mode checks each key independently | Document the child or exempt its path with `-y` or `-z` |
+| `-x` reports a child key despite a `# --` comment on its parent | Strict mode checks each key independently by default | Use `--strict-skip-children` with a nonempty parent description, document the child, or exempt its path with `-y` or `-z` |
 | Command exits `0` with no changes or an empty README | Chart skipped (duplicate `@extra`, wrong `-g`, YAML error) or loaded templates have no body | Check stderr `WARN` lines, match `-g` to `-c`, and ensure one template has a body |

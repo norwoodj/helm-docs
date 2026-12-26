@@ -3,6 +3,7 @@
 ### Features
 
 - Allow `# @default --` with no value to leave the default column empty.
+- Add `--strict-skip-children` to skip strict checks beneath documented maps, lists, and list items.
 
 ## 1.17.0-rc1 (2026-12-20)
 
