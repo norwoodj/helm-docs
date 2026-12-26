@@ -6,7 +6,7 @@
 
 ### Bug Fixes
 
-- Parse `values.yaml` comments that follow a line longer than 64 KiB, and report read errors instead of silently dropping them ([#457](https://github.com/norwoodj/helm-docs/issues/457)).
+- Parse `values.yaml` comments that follow a line longer than 64 KiB, and report read errors instead of silently dropping them ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
 
 ## 1.17.0-rc1 (2026-12-20)
 
