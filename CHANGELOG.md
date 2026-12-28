@@ -4,6 +4,10 @@
 
 - Allow `# @default --` with no value to leave the default column empty.
 
+### Fixes
+
+- Preserve value descriptions and `@extra` sections when `values.yaml` contains a line of 64 KiB or more ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
+
 ## 1.17.0-rc1 (2026-12-20)
 
 Release: [`v1.17.0-rc1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc1) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.16.1...v1.17.0-rc1)
