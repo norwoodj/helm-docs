@@ -1,6 +1,7 @@
 package document
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -1802,4 +1803,175 @@ animals:
 	assert.Len(t, sectionedValueRows.DefaultSection.SectionItems, 2)
 	assert.Equal(t, "animals.ox", sectionedValueRows.DefaultSection.SectionItems[0].Key)
 	assert.Equal(t, "animals.cow", sectionedValueRows.DefaultSection.SectionItems[1].Key)
+}
+
+type mergeKeyRow struct {
+	Key             string
+	Default         string
+	AutoDescription string
+}
+
+func mergeKeyRows(t *testing.T, values *yaml.Node) []mergeKeyRow {
+	t.Helper()
+	valuesRows, err := getSortedValuesTableRows(values, make(map[string]helm.ChartValueDescription))
+	assert.NoError(t, err)
+	rows := make([]mergeKeyRow, 0, len(valuesRows))
+	for _, row := range valuesRows {
+		rows = append(rows, mergeKeyRow{row.Key, row.Default, row.AutoDescription})
+	}
+	return rows
+}
+
+func TestMergeKeys(t *testing.T) {
+	helmValues := parseYamlValues(`
+base: &base
+  # -- image tag
+  tag: v1
+  port: 80
+other: &other
+  tag: v2
+  port: 90
+  host: a
+use:
+  <<: [*base, *other]
+  port: 8080
+before:
+  port: 8080
+  <<: *base
+# -- merge last
+mergeLast:
+  port: 8080
+  <<: *base
+# -- merge first
+mergeFirst:
+  <<: *base
+  port: 8080
+empty: &empty {}
+mergesEmpty:
+  <<: *empty
+	`)
+
+	assert.ElementsMatch(t, []mergeKeyRow{
+		{"base.tag", "`\"v1\"`", "image tag"},
+		{"base.port", "`80`", ""},
+		{"other.tag", "`\"v2\"`", ""},
+		{"other.port", "`90`", ""},
+		{"other.host", "`\"a\"`", ""},
+		{"use.tag", "`\"v1\"`", "image tag"},
+		{"use.port", "`8080`", ""},
+		{"use.host", "`\"a\"`", ""},
+		{"before.tag", "`\"v1\"`", "image tag"},
+		{"before.port", "`80`", ""},
+		{"mergeLast", "`{\"port\":80,\"tag\":\"v1\"}`", "merge last"},
+		{"mergeLast.tag", "`\"v1\"`", "image tag"},
+		{"mergeFirst", "`{\"port\":8080,\"tag\":\"v1\"}`", "merge first"},
+		{"mergeFirst.tag", "`\"v1\"`", "image tag"},
+		{"empty", "`{}`", ""},
+		{"mergesEmpty", "`{}`", ""},
+	}, mergeKeyRows(t, helmValues))
+}
+
+func TestIgnoredKeysHideMergedValues(t *testing.T) {
+	info, err := helm.ParseArchivedChart("merge", map[string][]byte{
+		filepath.Join("merge", "Chart.yaml"): []byte("apiVersion: v2\nname: merge\nversion: 0.1.0\n"),
+		filepath.Join("merge", "values.yaml"): []byte(`
+base: &base {port: 80, host: a}
+hidden: &hidden
+  # @ignore
+  port: 90
+use:
+  <<: *base
+  # @ignore
+  port: 8080
+mergeLast:
+  # @ignore
+  port: 8080
+  <<: *base
+list:
+  <<: [*hidden, *base]
+overridden:
+  <<: *hidden
+  port: 1
+# -- Server settings
+server:
+  <<: {port: 80}
+  # @ignore
+  port: 8080
+region: &region
+  # @ignore
+  port: 8080
+  <<: *base
+prod:
+  <<: *region
+  # @ignore
+  host: b
+# @ignore
+private: &private
+  nested:
+    # @ignore
+    token: 1
+    url: x
+public: *private
+# -- As written
+# @notationType -- yaml
+raw:
+  <<: *base
+  # @ignore
+  port: 8080
+# -- Inline settings
+# @notationType -- yaml
+inline:
+  <<:
+    # @ignore
+    port: 80
+  port: 8080
+  # @ignore
+  internal: false
+svc:
+  <<:
+    # @ignore
+    - *base
+    - {port: 90, host: a}
+  # @ignore
+  internal: false
+ignoredSource:
+  <<:
+    # @ignore
+    *base
+`),
+	})
+	require.NoError(t, err)
+
+	assert.ElementsMatch(t, []mergeKeyRow{
+		{"base.port", "`80`", ""},
+		{"base.host", "`\"a\"`", ""},
+		{"hidden", "`{}`", ""},
+		{"use.host", "`\"a\"`", ""},
+		{"mergeLast.host", "`\"a\"`", ""},
+		{"list.host", "`\"a\"`", ""},
+		{"overridden.port", "`1`", ""},
+		{"server", "`{}`", "Server settings"},
+		{"region.host", "`\"a\"`", ""},
+		{"prod", "`{}`", ""},
+		{"public.nested.url", "`\"x\"`", ""},
+		{"raw", "<<: *base\n", "As written"},
+		{"inline", "<<: {}\nport: 8080\n", "Inline settings"},
+		{"svc.port", "`90`", ""},
+		{"svc.host", "`\"a\"`", ""},
+		{"ignoredSource", "`{}`", ""},
+	}, mergeKeyRows(t, info.ChartValues.Content[0]))
+}
+
+func TestNotationTypeKeepsMergeOfEmptyMap(t *testing.T) {
+	helmValues := parseYamlValues(`
+base: &base {}
+# -- Server settings
+# @notationType -- yaml
+server:
+  <<: *base
+	`)
+	assert.ElementsMatch(t, []mergeKeyRow{
+		{"base", "`{}`", ""},
+		{"server", "<<: *base\n", "Server settings"},
+	}, mergeKeyRows(t, helmValues))
 }

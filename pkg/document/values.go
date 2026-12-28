@@ -363,8 +363,11 @@ func createValueRowsFromObject(
 	autoDescription helm.ChartValueDescription,
 ) ([]valueRow, error) {
 	description, hasDescription := keysToDescriptions[nextPrefix]
+	entries := helm.MappingEntries(values)
 
-	if len(values.Content) == 0 {
+	// @notationType prints the map as it is written, even if its merge keys add nothing.
+	printsNode := len(values.Content) > 0 && !hasDescription && autoDescription.Description != "" && autoDescription.NotationType != ""
+	if len(entries) == 0 && !printsNode {
 		// if the first level of recursion has no values, then there are no values at all, and so we return zero rows of documentation
 		if nextPrefix == "" {
 			return []valueRow{}, nil
@@ -430,11 +433,9 @@ func createValueRowsFromObject(
 		options.documentLeafNodes = false
 	}
 
-	for i := 0; i < len(values.Content); i += 2 {
-		k := values.Content[i]
-		v := values.Content[i+1]
-		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, k.Value)
-		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, k, v, keysToDescriptions, options)
+	for _, entry := range entries {
+		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, entry.Key.Value)
+		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, entry.Key, entry.Value, keysToDescriptions, options)
 
 		if err != nil {
 			return nil, err

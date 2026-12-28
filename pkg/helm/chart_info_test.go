@@ -9,7 +9,9 @@ import (
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/spf13/viper"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
+	"go.yaml.in/yaml/v3"
 )
 
 type ChartParsingTestSuite struct {
@@ -239,4 +241,56 @@ func (suite *ChartParsingTestSuite) writeChart(chartYAML, valuesYAML string) str
 	suite.Require().NoError(os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte(chartYAML), 0o644))
 	suite.Require().NoError(os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(valuesYAML), 0o644))
 	return dir
+}
+
+func TestCheckDocumentationChecksInlineMergedKeys(t *testing.T) {
+	const base = "# -- base\nbase: &base\n  # -- port\n  port: 80\n# -- use\nuse:\n"
+	for name, test := range map[string]struct {
+		values  string
+		missing string
+	}{
+		"alias":                      {base + "  <<: *base\n", ""},
+		"alias, checked once":        {"# -- base\nbase: &base\n  port: 80\n# -- use\nuse:\n  <<: *base\n", "base.port"},
+		"inline":                     {base + "  <<: {port: 80}\n", "use.port"},
+		"inline in a list":           {base + "  <<: [*base, {replicas: 2}]\n", "use.replicas"},
+		"alias of an overridden key": {"# -- api\napi:\n  <<: &defaults {port: 80}\n  # -- port\n  port: 81\n# -- worker\nworker:\n  <<: *defaults\n", "worker.port"},
+		"inline, then documented":    {base + "  <<: {port: 80}\n  # -- own port\n  port: 81\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var values yaml.Node
+			assert.NoError(t, yaml.Unmarshal([]byte(test.values), &values))
+			err := helm.CheckDocumentation(&values, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
+			if test.missing == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, "values without documentation: \n"+test.missing)
+		})
+	}
+}
+
+func TestStrictModeChecksMergedKeysOnce(t *testing.T) {
+	info, err := helm.ParseArchivedChart("merge", map[string][]byte{
+		filepath.Join("merge", "Chart.yaml"): []byte("apiVersion: v2\nname: merge\nversion: 0.1.0\n"),
+		filepath.Join("merge", "values.yaml"): []byte(`
+# @ignore
+ports: &ports {port: 80}
+# @ignore
+limits: &limits {cpu: 1}
+# @ignore
+defaults: &defaults
+  # -- Server settings
+  server: {<<: *ports}
+  limits: *limits
+# -- API settings
+api:
+  <<: [*defaults, *ports]
+# -- Worker settings
+worker:
+  <<: *defaults
+`),
+	})
+	assert.NoError(t, err)
+	err = helm.CheckDocumentation(info.ChartValues, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
+	assert.EqualError(t, err, "values without documentation: \napi.server.port\napi.limits\napi.limits.cpu")
 }

@@ -1,6 +1,7 @@
 package document
 
 import (
+	"github.com/norwoodj/helm-docs/pkg/helm"
 	log "github.com/sirupsen/logrus"
 	"go.yaml.in/yaml/v3"
 )
@@ -17,10 +18,8 @@ func convertHelmValuesToJsonable(values *yaml.Node) interface{} {
 	case yaml.MappingNode:
 		convertedMap := make(map[string]interface{})
 
-		for i := 0; i < len(values.Content); i += 2 {
-			k := values.Content[i]
-			v := values.Content[i+1]
-			convertedMap[k.Value] = convertHelmValuesToJsonable(v)
+		for _, entry := range helm.MappingEntries(values) {
+			convertedMap[entry.Key.Value] = convertHelmValuesToJsonable(entry.Value)
 		}
 
 		return convertedMap
