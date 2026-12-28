@@ -203,6 +203,9 @@ func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDesc
 	case yaml.MappingNode:
 		for i := 0; i < len(node.Content); i += 2 {
 			keyNode, valueNode := node.Content[i], node.Content[i+1]
+			if keyNode.Tag == "!!merge" {
+				continue // The merged keys are checked where they are defined.
+			}
 			currentPath = append(currentPath, keyNode.Value)
 			pathString := strings.Join(currentPath, ".")
 			// Rendering reports comment warnings, so keep the strict check silent.

@@ -4,6 +4,10 @@
 
 - Allow `# @default --` with no value to leave the default column empty.
 
+### Fixes
+
+- Resolve YAML merge keys (`<<`) in values, so that the values table lists `use.port` instead of `use.<<.port` and leaves out overridden values.
+
 ## 1.17.0-rc1 (2026-12-20)
 
 Release: [`v1.17.0-rc1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc1) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.16.1...v1.17.0-rc1)

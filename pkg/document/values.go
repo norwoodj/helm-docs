@@ -31,6 +31,7 @@ const (
 	intTag       = "!!int"
 	floatTag     = "!!float"
 	timestampTag = "!!timestamp"
+	mergeTag     = "!!merge"
 )
 
 // Consume pairs of backslashes first so only unescaped pipes get a backslash.
@@ -430,9 +431,10 @@ func createValueRowsFromObject(
 		options.documentLeafNodes = false
 	}
 
-	for i := 0; i < len(values.Content); i += 2 {
-		k := values.Content[i]
-		v := values.Content[i+1]
+	content := mergedContent(values)
+	for i := 0; i < len(content); i += 2 {
+		k := content[i]
+		v := content[i+1]
 		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, k.Value)
 		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, k, v, keysToDescriptions, options)
 

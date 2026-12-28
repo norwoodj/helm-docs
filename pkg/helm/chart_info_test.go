@@ -8,7 +8,9 @@ import (
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/spf13/viper"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
+	"go.yaml.in/yaml/v3"
 )
 
 type ChartParsingTestSuite struct {
@@ -220,4 +222,10 @@ func (suite *ChartParsingTestSuite) writeChart(chartYAML, valuesYAML string) str
 	suite.Require().NoError(os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte(chartYAML), 0o644))
 	suite.Require().NoError(os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(valuesYAML), 0o644))
 	return dir
+}
+
+func TestCheckDocumentationSkipsMergeKeys(t *testing.T) {
+	var values yaml.Node
+	assert.NoError(t, yaml.Unmarshal([]byte("# -- base\nbase: &base\n  # -- port\n  port: 80\n# -- use\nuse:\n  <<: *base\n"), &values))
+	assert.NoError(t, helm.CheckDocumentation(&values, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true}))
 }

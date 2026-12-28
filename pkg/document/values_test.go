@@ -1803,3 +1803,41 @@ animals:
 	assert.Equal(t, "animals.ox", sectionedValueRows.DefaultSection.SectionItems[0].Key)
 	assert.Equal(t, "animals.cow", sectionedValueRows.DefaultSection.SectionItems[1].Key)
 }
+
+func TestMergeKeys(t *testing.T) {
+	helmValues := parseYamlValues(`
+base: &base
+  # -- image tag
+  tag: v1
+  port: 80
+other: &other
+  port: 90
+  host: a
+use:
+  <<: [*base, *other]
+  port: 8080
+# -- documented as a whole
+whole:
+  <<: *base
+  port: 8080
+	`)
+
+	valuesRows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
+	assert.NoError(t, err)
+
+	defaults := make(map[string]string)
+	for _, row := range valuesRows {
+		defaults[row.Key] = row.Default + row.AutoDescription
+	}
+	assert.Equal(t, map[string]string{
+		"base.tag":   "`\"v1\"`image tag",
+		"base.port":  "`80`",
+		"other.port": "`90`",
+		"other.host": "`\"a\"`",
+		"use.tag":    "`\"v1\"`image tag",
+		"use.port":   "`8080`",
+		"use.host":   "`\"a\"`",
+		"whole":      "`{\"port\":8080,\"tag\":\"v1\"}`documented as a whole",
+		"whole.tag":  "`\"v1\"`image tag",
+	}, defaults)
+}
