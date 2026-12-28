@@ -7,7 +7,7 @@
 ### Fixes
 
 - Preserve value descriptions and `@extra` sections when `values.yaml` contains a line of 64 KiB or more ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
-- Resolve YAML merge keys (`<<`) in `values.yaml` when generating the Values table and JSON defaults, with the same precedence as Helm. Strict mode now checks the keys that a merge defines inline instead of the merge key itself ([#459](https://github.com/norwoodj/helm-docs/pull/459)).
+- Apply Helm's YAML merge (`<<`) precedence to the Values table and JSON defaults. Strict mode skips `<<` and checks each merged key once, at its definition or first visible use ([#459](https://github.com/norwoodj/helm-docs/pull/459)).
 
 ## 1.17.0-rc1 (2026-12-20)
 

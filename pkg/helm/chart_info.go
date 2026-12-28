@@ -141,28 +141,35 @@ func isIgnored(node *yaml.Node) bool {
 	return strings.Contains(node.HeadComment, "@ignore")
 }
 
-func filterIgnoredValues(rootNode *yaml.Node, includeIgnored bool) {
-	newContent := make([]*yaml.Node, 0, len(rootNode.Content))
-	for i := 0; i < len(rootNode.Content); i++ {
-		node := rootNode.Content[i]
-		ignored := isIgnored(node)
-		if ignored && !includeIgnored {
-			if rootNode.Kind == yaml.MappingNode {
-				i++ // Skip the value paired with the ignored key.
-			}
-			// An alias can still show an anchor in the ignored value.
-			filterIgnoredValues(rootNode.Content[i], includeIgnored)
-			continue
-		}
-		if ignored {
+func isIgnoredEntry(key, value *yaml.Node) bool {
+	return isIgnored(key) || isIgnored(value)
+}
+
+func filterIgnoredValues(node *yaml.Node, includeIgnored bool) {
+	// An alias can still show an anchor in a subtree that we remove.
+	for _, child := range node.Content {
+		filterIgnoredValues(child, includeIgnored)
+	}
+	if includeIgnored {
+		if isIgnored(node) {
 			// YAML defaults serialize child comments, and descriptions reuse this comment.
 			lines := strings.Split(node.HeadComment, "\n")
 			node.HeadComment = strings.Join(stripIgnoreAnnotations(lines), "\n")
 		}
-		filterIgnoredValues(node, includeIgnored)
-		newContent = append(newContent, node)
+		return
 	}
-	rootNode.Content = newContent
+	if node.Kind != yaml.MappingNode {
+		node.Content = slices.DeleteFunc(node.Content, isIgnored)
+		return
+	}
+	kept := node.Content[:0]
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if !isIgnoredEntry(key, value) {
+			kept = append(kept, key, value)
+		}
+	}
+	node.Content = kept
 }
 
 func parseChartValues(yamlFileContents []byte) (yaml.Node, error) {
@@ -191,9 +198,6 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	}
 	checker := documentationChecker{comments: comments, checked: make(map[*yaml.Node]bool)}
 	checker.checkNode(rootNode.Content[0], nil)
-	for i := 0; i < len(checker.aliased); i++ { // Checking a value can add more.
-		checker.checkEntry(checker.aliased[i].MappingEntry, checker.aliased[i].parentPath)
-	}
 	valuesWithoutDocs := checker.missing
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
 	for _, valueWithoutDoc := range valuesWithoutDocs {
@@ -214,29 +218,24 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	return nil
 }
 
-// documentationChecker collects the paths of undocumented values. A key that is merged from an alias is checked where it
-// is defined. If an override or @ignore hides it there, it is checked at the first path that shows it.
+// Anchors precede their aliases. Walking winning entries in YAML order checks each
+// key at its definition, or at its first visible use if the definition is hidden.
 type documentationChecker struct {
 	comments map[string]ChartValueDescription
 	checked  map[*yaml.Node]bool
-	aliased  []aliasedEntry
 	missing  []string
-}
-
-type aliasedEntry struct {
-	MappingEntry
-	parentPath []string
 }
 
 func (c *documentationChecker) checkNode(node *yaml.Node, path []string) {
 	switch node.Kind {
 	case yaml.MappingNode:
 		for _, entry := range MappingEntries(node) {
-			if entry.Aliased {
-				c.aliased = append(c.aliased, aliasedEntry{entry, path})
-				continue
-			}
 			c.checkEntry(entry, path)
+		}
+	case yaml.AliasNode:
+		if !c.checked[node.Alias] {
+			c.checked[node.Alias] = true
+			c.checkNode(node.Alias, path)
 		}
 	case yaml.SequenceNode:
 		for i, child := range node.Content {

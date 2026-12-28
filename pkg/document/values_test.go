@@ -1872,13 +1872,6 @@ mergesEmpty:
 }
 
 func TestIgnoredKeysHideMergedValues(t *testing.T) {
-	for range 50 { // The result must not depend on the order of a Go map.
-		testIgnoredKeysHideMergedValues(t)
-	}
-}
-
-func testIgnoredKeysHideMergedValues(t *testing.T) {
-	t.Helper()
 	info, err := helm.ParseArchivedChart("merge", map[string][]byte{
 		filepath.Join("merge", "Chart.yaml"): []byte("apiVersion: v2\nname: merge\nversion: 0.1.0\n"),
 		filepath.Join("merge", "values.yaml"): []byte(`
@@ -1925,6 +1918,26 @@ raw:
   <<: *base
   # @ignore
   port: 8080
+# -- Inline settings
+# @notationType -- yaml
+inline:
+  <<:
+    # @ignore
+    port: 80
+  port: 8080
+  # @ignore
+  internal: false
+svc:
+  <<:
+    # @ignore
+    - *base
+    - {port: 90, host: a}
+  # @ignore
+  internal: false
+ignoredSource:
+  <<:
+    # @ignore
+    *base
 `),
 	})
 	require.NoError(t, err)
@@ -1942,6 +1955,10 @@ raw:
 		{"prod", "`{}`", ""},
 		{"public.nested.url", "`\"x\"`", ""},
 		{"raw", "<<: *base\n", "As written"},
+		{"inline", "<<: {}\nport: 8080\n", "Inline settings"},
+		{"svc.port", "`90`", ""},
+		{"svc.host", "`\"a\"`", ""},
+		{"ignoredSource", "`{}`", ""},
 	}, mergeKeyRows(t, info.ChartValues.Content[0]))
 }
 

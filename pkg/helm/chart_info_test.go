@@ -274,18 +274,23 @@ func TestStrictModeChecksMergedKeysOnce(t *testing.T) {
 		filepath.Join("merge", "Chart.yaml"): []byte("apiVersion: v2\nname: merge\nversion: 0.1.0\n"),
 		filepath.Join("merge", "values.yaml"): []byte(`
 # @ignore
+ports: &ports {port: 80}
+# @ignore
+limits: &limits {cpu: 1}
+# @ignore
 defaults: &defaults
-  port: 80
-  limits: &limits {cpu: 1}
+  # -- Server settings
+  server: {<<: *ports}
+  limits: *limits
 # -- API settings
 api:
-  <<: *defaults
+  <<: [*defaults, *ports]
 # -- Worker settings
 worker:
-  <<: [*defaults, *limits]
+  <<: *defaults
 `),
 	})
 	assert.NoError(t, err)
 	err = helm.CheckDocumentation(info.ChartValues, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
-	assert.EqualError(t, err, "values without documentation: \napi.port\napi.limits\napi.limits.cpu")
+	assert.EqualError(t, err, "values without documentation: \napi.server.port\napi.limits\napi.limits.cpu")
 }
