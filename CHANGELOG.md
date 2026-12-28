@@ -4,9 +4,9 @@
 
 - Allow `# @default --` with no value to leave the default column empty.
 
-### Bug Fixes
+### Fixes
 
-- Parse `values.yaml` comments that follow a line longer than 64 KiB, and report read errors instead of silently dropping them ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
+- Preserve value descriptions and `@extra` sections when `values.yaml` contains a line of 64 KiB or more ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
 
 ## 1.17.0-rc1 (2026-12-20)
 

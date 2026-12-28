@@ -237,8 +237,8 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 	extraLines := make([]string, 0)
 	keyToDescriptions := make(map[string]ChartValueDescription)
 	scanner := bufio.NewScanner(bytes.NewReader(contents))
-	// A line can never be longer than the whole file, so this lifts the 64 KiB default limit.
-	scanner.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), len(contents)+1)
+	// A single-line file without a trailing newline needs one extra byte to detect EOF.
+	scanner.Buffer(nil, len(contents)+1)
 	foundValuesComment := false
 	includeIgnored := viper.GetBool("include-ignored-values")
 	inValueComment := false
@@ -352,15 +352,16 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		inRaw = false
 	}
 
+	if err := scanner.Err(); err != nil {
+		return nil, nil, fmt.Errorf("reading %s: %w", valuesPath, err)
+	}
+
 	if err := addExtra(extras, currentExtra, extraLines, valuesPath, currentExtraLine); err != nil {
 		return nil, nil, err
 	}
 
 	if err := CheckDocumentation(values, keyToDescriptions, lintingConfig); err != nil {
 		return nil, nil, err
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, nil, fmt.Errorf("reading %s: %w", valuesPath, err)
 	}
 
 	return keyToDescriptions, extras, nil

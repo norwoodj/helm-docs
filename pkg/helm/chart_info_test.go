@@ -216,16 +216,21 @@ other: true
 }
 
 func (suite *ChartParsingTestSuite) TestCommentsAfterVeryLongLineAreParsed() {
-	dir := suite.writeChart("apiVersion: v2\nname: longline\nversion: 0.1.0\n",
-		"# a -- first\na: 1\nblob: "+strings.Repeat("x", 200*1024)+"\n# b -- second\nb: 2\n")
+	dir := suite.writeChart("apiVersion: v2\nname: longline\nversion: 0.1.0\n", `
+# a -- first
+a: 1
+# blob -- Embedded data
+# @default -- omitted
+blob: `+strings.Repeat("x", 200*1024)+`
+# b -- second
+b: 2
+`)
 	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
 	suite.Require().NoError(err)
-	descriptions := map[string]string{}
-	for key, d := range info.ChartValuesDescriptions {
-		descriptions[key] = d.Description
-	}
-	suite.Equal("first", descriptions["a"])
-	suite.Equal("second", descriptions["b"])
+	suite.Equal("first", info.ChartValuesDescriptions["a"].Description)
+	suite.Equal("Embedded data", info.ChartValuesDescriptions["blob"].Description)
+	suite.Equal("omitted", info.ChartValuesDescriptions["blob"].Default)
+	suite.Equal("second", info.ChartValuesDescriptions["b"].Description)
 }
 
 func (suite *ChartParsingTestSuite) writeChart(chartYAML, valuesYAML string) string {
