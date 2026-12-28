@@ -1872,6 +1872,13 @@ mergesEmpty:
 }
 
 func TestIgnoredKeysHideMergedValues(t *testing.T) {
+	for range 50 { // The result must not depend on the order of a Go map.
+		testIgnoredKeysHideMergedValues(t)
+	}
+}
+
+func testIgnoredKeysHideMergedValues(t *testing.T) {
+	t.Helper()
 	info, err := helm.ParseArchivedChart("merge", map[string][]byte{
 		filepath.Join("merge", "Chart.yaml"): []byte("apiVersion: v2\nname: merge\nversion: 0.1.0\n"),
 		filepath.Join("merge", "values.yaml"): []byte(`
@@ -1897,6 +1904,21 @@ server:
   <<: {port: 80}
   # @ignore
   port: 8080
+region: &region
+  # @ignore
+  port: 8080
+  <<: *base
+prod:
+  <<: *region
+  # @ignore
+  host: b
+# @ignore
+private: &private
+  nested:
+    # @ignore
+    token: 1
+    url: x
+public: *private
 # -- As written
 # @notationType -- yaml
 raw:
@@ -1916,6 +1938,23 @@ raw:
 		{"list.host", "`\"a\"`", ""},
 		{"overridden.port", "`1`", ""},
 		{"server", "`{}`", "Server settings"},
+		{"region.host", "`\"a\"`", ""},
+		{"prod", "`{}`", ""},
+		{"public.nested.url", "`\"x\"`", ""},
 		{"raw", "<<: *base\n", "As written"},
 	}, mergeKeyRows(t, info.ChartValues.Content[0]))
+}
+
+func TestNotationTypeKeepsMergeOfEmptyMap(t *testing.T) {
+	helmValues := parseYamlValues(`
+base: &base {}
+# -- Server settings
+# @notationType -- yaml
+server:
+  <<: *base
+	`)
+	assert.ElementsMatch(t, []mergeKeyRow{
+		{"base", "`{}`", ""},
+		{"server", "<<: *base\n", "Server settings"},
+	}, mergeKeyRows(t, helmValues))
 }

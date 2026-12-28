@@ -365,7 +365,9 @@ func createValueRowsFromObject(
 	description, hasDescription := keysToDescriptions[nextPrefix]
 	entries := helm.MappingEntries(values)
 
-	if len(entries) == 0 {
+	// @notationType prints the map as it is written, even if its merge keys add nothing.
+	printsNode := len(values.Content) > 0 && !hasDescription && autoDescription.Description != "" && autoDescription.NotationType != ""
+	if len(entries) == 0 && !printsNode {
 		// if the first level of recursion has no values, then there are no values at all, and so we return zero rows of documentation
 		if nextPrefix == "" {
 			return []valueRow{}, nil

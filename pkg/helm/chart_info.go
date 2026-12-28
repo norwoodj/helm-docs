@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -149,6 +150,8 @@ func filterIgnoredValues(rootNode *yaml.Node, includeIgnored bool) {
 			if rootNode.Kind == yaml.MappingNode {
 				i++ // Skip the value paired with the ignored key.
 			}
+			// An alias can still show an anchor in the ignored value.
+			filterIgnoredValues(rootNode.Content[i], includeIgnored)
 			continue
 		}
 		if ignored {
@@ -172,10 +175,11 @@ func parseChartValues(yamlFileContents []byte) (yaml.Node, error) {
 		return yaml.Node{}, nil
 	}
 	includeIgnored := viper.GetBool("include-ignored-values")
-	if !includeIgnored {
-		hideIgnoredMergedKeys(&values)
+	if includeIgnored {
+		filterIgnoredValues(&values, true)
+	} else {
+		removeIgnoredValues(&values)
 	}
-	filterIgnoredValues(&values, includeIgnored)
 	return values, err
 }
 
@@ -185,7 +189,12 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	if !config.StrictMode || rootNode == nil || len(rootNode.Content) == 0 {
 		return nil
 	}
-	valuesWithoutDocs := collectValuesWithoutDoc(rootNode.Content[0], comments, make([]string, 0))
+	checker := documentationChecker{comments: comments, checked: make(map[*yaml.Node]bool)}
+	checker.checkNode(rootNode.Content[0], nil)
+	for i := 0; i < len(checker.aliased); i++ { // Checking a value can add more.
+		checker.checkEntry(checker.aliased[i].MappingEntry, checker.aliased[i].parentPath)
+	}
+	valuesWithoutDocs := checker.missing
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
 	for _, valueWithoutDoc := range valuesWithoutDocs {
 		ignored := false
@@ -205,37 +214,53 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	return nil
 }
 
-func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDescription, currentPath []string) []string {
-	valuesWithoutDocs := make([]string, 0)
+// documentationChecker collects the paths of undocumented values. A key that is merged from an alias is checked where it
+// is defined. If an override or @ignore hides it there, it is checked at the first path that shows it.
+type documentationChecker struct {
+	comments map[string]ChartValueDescription
+	checked  map[*yaml.Node]bool
+	aliased  []aliasedEntry
+	missing  []string
+}
+
+type aliasedEntry struct {
+	MappingEntry
+	parentPath []string
+}
+
+func (c *documentationChecker) checkNode(node *yaml.Node, path []string) {
 	switch node.Kind {
 	case yaml.MappingNode:
 		for _, entry := range MappingEntries(node) {
-			keyNode, valueNode := entry.Key, entry.Value
 			if entry.Aliased {
-				continue // Checked where the anchor is defined.
+				c.aliased = append(c.aliased, aliasedEntry{entry, path})
+				continue
 			}
-			currentPath = append(currentPath, keyNode.Value)
-			pathString := strings.Join(currentPath, ".")
-			// Rendering reports comment warnings, so keep the strict check silent.
-			if _, ok := comments[pathString]; !ok && strings.TrimSpace(parseNodeComment(keyNode, false).Description) == "" {
-				valuesWithoutDocs = append(valuesWithoutDocs, pathString)
-			}
-
-			childValuesWithoutDoc := collectValuesWithoutDoc(valueNode, comments, currentPath)
-			valuesWithoutDocs = append(valuesWithoutDocs, childValuesWithoutDoc...)
-
-			currentPath = currentPath[:len(currentPath)-1]
+			c.checkEntry(entry, path)
 		}
 	case yaml.SequenceNode:
-		for i := 0; i < len(node.Content); i++ {
-			valueNode := node.Content[i]
-			currentPath = append(currentPath, fmt.Sprintf("[%d]", i))
-			childValuesWithoutDoc := collectValuesWithoutDoc(valueNode, comments, currentPath)
-			valuesWithoutDocs = append(valuesWithoutDocs, childValuesWithoutDoc...)
-			currentPath = currentPath[:len(currentPath)-1]
+		for i, child := range node.Content {
+			c.checkNode(child, childPath(path, fmt.Sprintf("[%d]", i)))
 		}
 	}
-	return valuesWithoutDocs
+}
+
+func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string) {
+	if c.checked[entry.Key] {
+		return
+	}
+	c.checked[entry.Key] = true
+	path := childPath(parentPath, entry.Key.Value)
+	pathString := strings.Join(path, ".")
+	// Rendering reports comment warnings, so keep the strict check silent.
+	if _, ok := c.comments[pathString]; !ok && strings.TrimSpace(parseNodeComment(entry.Key, false).Description) == "" {
+		c.missing = append(c.missing, pathString)
+	}
+	c.checkNode(entry.Value, path)
+}
+
+func childPath(parent []string, name string) []string {
+	return append(slices.Clone(parent), name)
 }
 
 func parseChartValuesFileComments(valuesPath string, contents []byte, values *yaml.Node, lintingConfig ChartValuesDocumentationParsingConfig) (map[string]ChartValueDescription, map[string]string, error) {

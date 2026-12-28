@@ -9,6 +9,8 @@ type MappingEntry struct {
 	Key     *yaml.Node
 	Value   *yaml.Node
 	Aliased bool // merged from an alias, so defined elsewhere in the file
+
+	hidden bool // ignored in this map or in the map that it is merged from
 }
 
 func hasMergeKey(node *yaml.Node) bool {
@@ -26,7 +28,8 @@ func MappingEntries(node *yaml.Node) []MappingEntry {
 	entries := make([]MappingEntry, 0, len(node.Content)/2)
 	if !hasMergeKey(node) {
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			entries = append(entries, MappingEntry{Key: node.Content[i], Value: node.Content[i+1]})
+			key := node.Content[i]
+			entries = append(entries, MappingEntry{Key: key, Value: node.Content[i+1], hidden: isIgnored(key)})
 		}
 		return entries
 	}
@@ -40,14 +43,22 @@ func MappingEntries(node *yaml.Node) []MappingEntry {
 		positions[entry.Key.Value] = len(entries)
 		entries = append(entries, entry)
 	}
+	ignored := make(map[string]bool)
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Tag != mergeTag {
-			set(MappingEntry{Key: node.Content[i], Value: node.Content[i+1]})
+		key, value := node.Content[i], node.Content[i+1]
+		if key.Tag != mergeTag {
+			set(MappingEntry{Key: key, Value: value, hidden: isIgnored(key)})
+			ignored[key.Value] = ignored[key.Value] || isIgnored(key)
 			continue
 		}
-		for _, entry := range mergeSourceEntries(node.Content[i+1]) {
+		for _, entry := range mergeSourceEntries(value) {
+			entry.hidden = entry.hidden || isIgnored(key)
 			set(entry)
 		}
+	}
+	for i, entry := range entries {
+		// An ignored key stays ignored when a merge below it replaces its value.
+		entries[i].hidden = entry.hidden || ignored[entry.Key.Value]
 	}
 	return entries
 }
@@ -73,36 +84,32 @@ func mergeSourceEntries(source *yaml.Node) []MappingEntry {
 	return nil
 }
 
-// hideIgnoredMergedKeys removes ignored keys from every place that a map with merge keys takes them from. Removing only
-// the ignored key itself would bring back a value that it overrides.
-func hideIgnoredMergedKeys(root *yaml.Node) {
-	// Collect first: a map can only tell that a merged key is ignored while the anchor still has that key.
-	hidden := make(map[*yaml.Node]map[string]bool)
-	collectHiddenKeys(root, hidden)
-	for node, keys := range hidden {
-		node.Content = withoutKeys(node, keys).Content
+// removeIgnoredValues removes ignored values. In a map with merge keys, it removes an ignored key from every place that
+// the map takes it from. Removing only the ignored key itself would bring back a value that it overrides.
+func removeIgnoredValues(root *yaml.Node) {
+	// Resolve every map before changing one: a map depends on the ignored keys of the maps that it merges.
+	contents := make(map[*yaml.Node][]*yaml.Node)
+	collectVisibleContents(root, contents)
+	filterIgnoredValues(root, false)
+	for node, content := range contents {
+		node.Content = content
 	}
 }
 
-func collectHiddenKeys(node *yaml.Node, hidden map[*yaml.Node]map[string]bool) {
+func collectVisibleContents(node *yaml.Node, contents map[*yaml.Node][]*yaml.Node) {
 	if node.Kind == yaml.MappingNode && hasMergeKey(node) {
-		keys := make(map[string]bool)
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if key := node.Content[i]; key.Tag != mergeTag && isIgnored(key) {
-				keys[key.Value] = true
+		hidden := make(map[string]bool)
+		for _, entry := range MappingEntries(node) {
+			if entry.hidden {
+				hidden[entry.Key.Value] = true
 			}
 		}
-		for _, entry := range MappingEntries(withoutKeys(node, nil)) {
-			if isIgnored(entry.Key) {
-				keys[entry.Key.Value] = true
-			}
-		}
-		if len(keys) > 0 {
-			hidden[node] = keys
+		if len(hidden) > 0 {
+			contents[node] = withoutKeys(node, hidden).Content
 		}
 	}
 	for _, child := range node.Content {
-		collectHiddenKeys(child, hidden)
+		collectVisibleContents(child, contents)
 	}
 }
 
