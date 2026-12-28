@@ -1,6 +1,7 @@
 package document
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -1804,6 +1805,23 @@ animals:
 	assert.Equal(t, "animals.cow", sectionedValueRows.DefaultSection.SectionItems[1].Key)
 }
 
+type mergeKeyRow struct {
+	Key             string
+	Default         string
+	AutoDescription string
+}
+
+func mergeKeyRows(t *testing.T, values *yaml.Node) []mergeKeyRow {
+	t.Helper()
+	valuesRows, err := getSortedValuesTableRows(values, make(map[string]helm.ChartValueDescription))
+	assert.NoError(t, err)
+	rows := make([]mergeKeyRow, 0, len(valuesRows))
+	for _, row := range valuesRows {
+		rows = append(rows, mergeKeyRow{row.Key, row.Default, row.AutoDescription})
+	}
+	return rows
+}
+
 func TestMergeKeys(t *testing.T) {
 	helmValues := parseYamlValues(`
 base: &base
@@ -1811,33 +1829,93 @@ base: &base
   tag: v1
   port: 80
 other: &other
+  tag: v2
   port: 90
   host: a
 use:
   <<: [*base, *other]
   port: 8080
-# -- documented as a whole
-whole:
+before:
+  port: 8080
+  <<: *base
+# -- merge last
+mergeLast:
+  port: 8080
+  <<: *base
+# -- merge first
+mergeFirst:
   <<: *base
   port: 8080
+empty: &empty {}
+mergesEmpty:
+  <<: *empty
 	`)
 
-	valuesRows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
-	assert.NoError(t, err)
+	assert.ElementsMatch(t, []mergeKeyRow{
+		{"base.tag", "`\"v1\"`", "image tag"},
+		{"base.port", "`80`", ""},
+		{"other.tag", "`\"v2\"`", ""},
+		{"other.port", "`90`", ""},
+		{"other.host", "`\"a\"`", ""},
+		{"use.tag", "`\"v1\"`", "image tag"},
+		{"use.port", "`8080`", ""},
+		{"use.host", "`\"a\"`", ""},
+		{"before.tag", "`\"v1\"`", "image tag"},
+		{"before.port", "`80`", ""},
+		{"mergeLast", "`{\"port\":80,\"tag\":\"v1\"}`", "merge last"},
+		{"mergeLast.tag", "`\"v1\"`", "image tag"},
+		{"mergeFirst", "`{\"port\":8080,\"tag\":\"v1\"}`", "merge first"},
+		{"mergeFirst.tag", "`\"v1\"`", "image tag"},
+		{"empty", "`{}`", ""},
+		{"mergesEmpty", "`{}`", ""},
+	}, mergeKeyRows(t, helmValues))
+}
 
-	defaults := make(map[string]string)
-	for _, row := range valuesRows {
-		defaults[row.Key] = row.Default + row.AutoDescription
-	}
-	assert.Equal(t, map[string]string{
-		"base.tag":   "`\"v1\"`image tag",
-		"base.port":  "`80`",
-		"other.port": "`90`",
-		"other.host": "`\"a\"`",
-		"use.tag":    "`\"v1\"`image tag",
-		"use.port":   "`8080`",
-		"use.host":   "`\"a\"`",
-		"whole":      "`{\"port\":8080,\"tag\":\"v1\"}`documented as a whole",
-		"whole.tag":  "`\"v1\"`image tag",
-	}, defaults)
+func TestIgnoredKeysHideMergedValues(t *testing.T) {
+	info, err := helm.ParseArchivedChart("merge", map[string][]byte{
+		filepath.Join("merge", "Chart.yaml"): []byte("apiVersion: v2\nname: merge\nversion: 0.1.0\n"),
+		filepath.Join("merge", "values.yaml"): []byte(`
+base: &base {port: 80, host: a}
+hidden: &hidden
+  # @ignore
+  port: 90
+use:
+  <<: *base
+  # @ignore
+  port: 8080
+mergeLast:
+  # @ignore
+  port: 8080
+  <<: *base
+list:
+  <<: [*hidden, *base]
+overridden:
+  <<: *hidden
+  port: 1
+# -- Server settings
+server:
+  <<: {port: 80}
+  # @ignore
+  port: 8080
+# -- As written
+# @notationType -- yaml
+raw:
+  <<: *base
+  # @ignore
+  port: 8080
+`),
+	})
+	require.NoError(t, err)
+
+	assert.ElementsMatch(t, []mergeKeyRow{
+		{"base.port", "`80`", ""},
+		{"base.host", "`\"a\"`", ""},
+		{"hidden", "`{}`", ""},
+		{"use.host", "`\"a\"`", ""},
+		{"mergeLast.host", "`\"a\"`", ""},
+		{"list.host", "`\"a\"`", ""},
+		{"overridden.port", "`1`", ""},
+		{"server", "`{}`", "Server settings"},
+		{"raw", "<<: *base\n", "As written"},
+	}, mergeKeyRows(t, info.ChartValues.Content[0]))
 }

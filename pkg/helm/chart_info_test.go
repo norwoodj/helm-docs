@@ -243,8 +243,27 @@ func (suite *ChartParsingTestSuite) writeChart(chartYAML, valuesYAML string) str
 	return dir
 }
 
-func TestCheckDocumentationSkipsMergeKeys(t *testing.T) {
-	var values yaml.Node
-	assert.NoError(t, yaml.Unmarshal([]byte("# -- base\nbase: &base\n  # -- port\n  port: 80\n# -- use\nuse:\n  <<: *base\n"), &values))
-	assert.NoError(t, helm.CheckDocumentation(&values, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true}))
+func TestCheckDocumentationChecksInlineMergedKeys(t *testing.T) {
+	const base = "# -- base\nbase: &base\n  # -- port\n  port: 80\n# -- use\nuse:\n"
+	for name, test := range map[string]struct {
+		values  string
+		missing string
+	}{
+		"alias":                   {base + "  <<: *base\n", ""},
+		"alias, checked once":     {"# -- base\nbase: &base\n  port: 80\n# -- use\nuse:\n  <<: *base\n", "base.port"},
+		"inline":                  {base + "  <<: {port: 80}\n", "use.port"},
+		"inline in a list":        {base + "  <<: [*base, {replicas: 2}]\n", "use.replicas"},
+		"inline, then documented": {base + "  <<: {port: 80}\n  # -- own port\n  port: 81\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var values yaml.Node
+			assert.NoError(t, yaml.Unmarshal([]byte(test.values), &values))
+			err := helm.CheckDocumentation(&values, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
+			if test.missing == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.EqualError(t, err, "values without documentation: \n"+test.missing)
+		})
+	}
 }

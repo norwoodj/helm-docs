@@ -136,11 +136,15 @@ func stripIgnoreAnnotations(lines []string) []string {
 	return kept
 }
 
+func isIgnored(node *yaml.Node) bool {
+	return strings.Contains(node.HeadComment, "@ignore")
+}
+
 func filterIgnoredValues(rootNode *yaml.Node, includeIgnored bool) {
 	newContent := make([]*yaml.Node, 0, len(rootNode.Content))
 	for i := 0; i < len(rootNode.Content); i++ {
 		node := rootNode.Content[i]
-		ignored := strings.Contains(node.HeadComment, "@ignore")
+		ignored := isIgnored(node)
 		if ignored && !includeIgnored {
 			if rootNode.Kind == yaml.MappingNode {
 				i++ // Skip the value paired with the ignored key.
@@ -167,7 +171,11 @@ func parseChartValues(yamlFileContents []byte) (yaml.Node, error) {
 		emptyValuesDocumentRegex.Match(yamlFileContents) {
 		return yaml.Node{}, nil
 	}
-	filterIgnoredValues(&values, viper.GetBool("include-ignored-values"))
+	includeIgnored := viper.GetBool("include-ignored-values")
+	if !includeIgnored {
+		hideIgnoredMergedKeys(&values)
+	}
+	filterIgnoredValues(&values, includeIgnored)
 	return values, err
 }
 
@@ -201,10 +209,10 @@ func collectValuesWithoutDoc(node *yaml.Node, comments map[string]ChartValueDesc
 	valuesWithoutDocs := make([]string, 0)
 	switch node.Kind {
 	case yaml.MappingNode:
-		for i := 0; i < len(node.Content); i += 2 {
-			keyNode, valueNode := node.Content[i], node.Content[i+1]
-			if keyNode.Tag == "!!merge" {
-				continue // The merged keys are checked where they are defined.
+		for _, entry := range MappingEntries(node) {
+			keyNode, valueNode := entry.Key, entry.Value
+			if entry.Aliased {
+				continue // Checked where the anchor is defined.
 			}
 			currentPath = append(currentPath, keyNode.Value)
 			pathString := strings.Join(currentPath, ".")

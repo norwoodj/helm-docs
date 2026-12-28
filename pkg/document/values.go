@@ -31,7 +31,6 @@ const (
 	intTag       = "!!int"
 	floatTag     = "!!float"
 	timestampTag = "!!timestamp"
-	mergeTag     = "!!merge"
 )
 
 // Consume pairs of backslashes first so only unescaped pipes get a backslash.
@@ -364,8 +363,9 @@ func createValueRowsFromObject(
 	autoDescription helm.ChartValueDescription,
 ) ([]valueRow, error) {
 	description, hasDescription := keysToDescriptions[nextPrefix]
+	entries := helm.MappingEntries(values)
 
-	if len(values.Content) == 0 {
+	if len(entries) == 0 {
 		// if the first level of recursion has no values, then there are no values at all, and so we return zero rows of documentation
 		if nextPrefix == "" {
 			return []valueRow{}, nil
@@ -431,12 +431,9 @@ func createValueRowsFromObject(
 		options.documentLeafNodes = false
 	}
 
-	content := mergedContent(values)
-	for i := 0; i < len(content); i += 2 {
-		k := content[i]
-		v := content[i+1]
-		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, k.Value)
-		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, k, v, keysToDescriptions, options)
+	for _, entry := range entries {
+		nextPrefix := formatNextObjectKeyPrefix(nextPrefix, entry.Key.Value)
+		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, entry.Key, entry.Value, keysToDescriptions, options)
 
 		if err != nil {
 			return nil, err

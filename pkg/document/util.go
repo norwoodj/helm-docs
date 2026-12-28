@@ -1,6 +1,7 @@
 package document
 
 import (
+	"github.com/norwoodj/helm-docs/pkg/helm"
 	log "github.com/sirupsen/logrus"
 	"go.yaml.in/yaml/v3"
 )
@@ -10,43 +11,6 @@ const (
 	FileSortOrder     = "file"
 )
 
-// mergedContent returns the keys and values of a map with its merge keys ("<<") resolved: keys of the map itself take
-// precedence over merged ones, and earlier merged maps over later ones.
-func mergedContent(values *yaml.Node) []*yaml.Node {
-	content := make([]*yaml.Node, 0, len(values.Content))
-	seen := make(map[string]bool)
-	var merges []*yaml.Node
-	for i := 0; i < len(values.Content); i += 2 {
-		k, v := values.Content[i], values.Content[i+1]
-		if k.Tag == mergeTag {
-			merges = append(merges, v)
-			continue
-		}
-		seen[k.Value] = true
-		content = append(content, k, v)
-	}
-
-	for len(merges) > 0 {
-		source := merges[0]
-		merges = merges[1:]
-		if source.Kind == yaml.AliasNode {
-			source = source.Alias
-		}
-		if source.Kind == yaml.SequenceNode {
-			merges = append(merges, source.Content...)
-			continue
-		}
-		merged := mergedContent(source)
-		for i := 0; i < len(merged); i += 2 {
-			if !seen[merged[i].Value] {
-				seen[merged[i].Value] = true
-				content = append(content, merged[i], merged[i+1])
-			}
-		}
-	}
-	return content
-}
-
 // The json library can only marshal maps with string keys, and so all of our lists and maps that go into documentation
 // must be converted to have only string keys before marshalling
 func convertHelmValuesToJsonable(values *yaml.Node) interface{} {
@@ -54,11 +18,8 @@ func convertHelmValuesToJsonable(values *yaml.Node) interface{} {
 	case yaml.MappingNode:
 		convertedMap := make(map[string]interface{})
 
-		content := mergedContent(values)
-		for i := 0; i < len(content); i += 2 {
-			k := content[i]
-			v := content[i+1]
-			convertedMap[k.Value] = convertHelmValuesToJsonable(v)
+		for _, entry := range helm.MappingEntries(values) {
+			convertedMap[entry.Key.Value] = convertHelmValuesToJsonable(entry.Value)
 		}
 
 		return convertedMap
