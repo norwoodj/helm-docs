@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/norwoodj/helm-docs/pkg/helm"
@@ -214,6 +215,24 @@ other: true
 	suite.Require().Error(err)
 	suite.Contains(err.Error(), `duplicate @extra title "Shared"`)
 	suite.Contains(err.Error(), "values.yaml:5:")
+}
+
+func (suite *ChartParsingTestSuite) TestCommentsAfterVeryLongLineAreParsed() {
+	dir := suite.writeChart("apiVersion: v2\nname: longline\nversion: 0.1.0\n", `
+# a -- first
+a: 1
+# blob -- Embedded data
+# @default -- omitted
+blob: `+strings.Repeat("x", 200*1024)+`
+# b -- second
+b: 2
+`)
+	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+	suite.Require().NoError(err)
+	suite.Equal("first", info.ChartValuesDescriptions["a"].Description)
+	suite.Equal("Embedded data", info.ChartValuesDescriptions["blob"].Description)
+	suite.Equal("omitted", info.ChartValuesDescriptions["blob"].Default)
+	suite.Equal("second", info.ChartValuesDescriptions["b"].Description)
 }
 
 func (suite *ChartParsingTestSuite) writeChart(chartYAML, valuesYAML string) string {

@@ -6,6 +6,7 @@
 
 ### Fixes
 
+- Preserve value descriptions and `@extra` sections when `values.yaml` contains a line of 64 KiB or more ([#458](https://github.com/norwoodj/helm-docs/pull/458)).
 - Resolve YAML merge keys (`<<`) in values, so that the values table lists `use.port` instead of `use.<<.port` and leaves out overridden values.
 
 ## 1.17.0-rc1 (2026-12-20)
