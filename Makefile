@@ -7,8 +7,9 @@ install:
 	go install github.com/norwoodj/helm-docs/cmd/helm-docs
 
 .PHONY: generate-example-charts
-generate-example-charts: helm-docs
-	./helm-docs --chart-search-root=example-charts --template-files=./_templates.gotmpl --template-files=README.md.gotmpl --document-dependency-values
+# Disable VCS stamping to keep version footers out of example docs on tagged commits.
+generate-example-charts:
+	go run -buildvcs=false ./cmd/helm-docs --chart-search-root=example-charts --template-files=./_templates.gotmpl --template-files=README.md.gotmpl --document-dependency-values
 
 .PHONY: fmt
 fmt:
