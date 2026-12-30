@@ -371,6 +371,10 @@ resources:
   limits: {}
 ```
 
+**Unreleased** · Pass `--omit-parent-defaults` (or set `HELM_DOCS_OMIT_PARENT_DEFAULTS=true`)
+to omit auto-generated defaults on documented maps and lists when all child entries are expanded into separate rows.
+Explicit `@default` overrides and `@notationType` values are preserved.
+
 See [example-charts/custom-template/values.yaml](./example-charts/custom-template/values.yaml).
 
 ### Example values

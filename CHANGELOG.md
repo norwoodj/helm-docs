@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Features
+
+- Add `--omit-parent-defaults` to omit auto-generated defaults on documented maps and lists when all child entries are expanded into separate rows.
+
 ## 1.17.0-rc2 (2026-12-30)
 
 Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc2) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0-rc2)
