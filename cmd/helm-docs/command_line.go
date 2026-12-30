@@ -12,6 +12,7 @@ import (
 )
 
 var version string
+var cliVersion string
 
 func possibleLogLevels() []string {
 	levels := make([]string, 0)
@@ -36,10 +37,15 @@ func initializeCli() {
 }
 
 func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cobra.Command, error) {
+	commandVersion := cliVersion
+	if commandVersion == "" {
+		_, commandVersion = resolveVersions(version, "")
+	}
+
 	command := &cobra.Command{
 		Use:     "helm-docs",
 		Short:   "helm-docs automatically generates markdown documentation for helm charts from requirements and values files",
-		Version: version,
+		Version: commandVersion,
 		RunE:    run,
 	}
 
