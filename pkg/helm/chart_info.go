@@ -98,9 +98,10 @@ type ChartDocumentationInfo struct {
 }
 
 type ChartValuesDocumentationParsingConfig struct {
-	StrictMode                 bool
-	AllowedMissingValuePaths   []string
-	AllowedMissingValueRegexps []*regexp.Regexp
+	StrictMode                     bool
+	AllowedMissingValuePaths       []string
+	AllowedMissingValueRegexps     []*regexp.Regexp
+	SkipChildrenOfDocumentedValues bool
 }
 
 func requirementKey(requirement ChartRequirementsItem) string {
@@ -196,8 +197,14 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	if !config.StrictMode || rootNode == nil || len(rootNode.Content) == 0 {
 		return nil
 	}
-	checker := documentationChecker{comments: comments, checked: make(map[*yaml.Node]bool)}
-	checker.checkNode(rootNode.Content[0], nil)
+	checker := documentationChecker{
+		comments:     comments,
+		checked:      make(map[*yaml.Node]bool),
+		completed:    make(map[*yaml.Node]bool),
+		active:       make(map[*yaml.Node]bool),
+		skipChildren: config.SkipChildrenOfDocumentedValues,
+	}
+	checker.checkNode(rootNode.Content[0], nil, "")
 	valuesWithoutDocs := checker.missing
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
 	for _, valueWithoutDoc := range valuesWithoutDocs {
@@ -218,44 +225,92 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	return nil
 }
 
-// Anchors precede their aliases. Walking winning entries in YAML order checks each
-// key at its definition, or at its first visible use if the definition is hidden.
-type documentationChecker struct {
-	comments map[string]ChartValueDescription
-	checked  map[*yaml.Node]bool
-	missing  []string
+func hasNonEmptyDescription(desc ChartValueDescription) bool {
+	return strings.TrimSpace(desc.Description) != ""
 }
 
-func (c *documentationChecker) checkNode(node *yaml.Node, path []string) {
+// Anchors precede their aliases. Walking winning entries in YAML order checks each
+// key at its definition, or at its first visible use if the definition is hidden
+// or skipped beneath a documented value.
+type documentationChecker struct {
+	comments     map[string]ChartValueDescription
+	checked      map[*yaml.Node]bool // Mapping keys checked at their first visible use.
+	completed    map[*yaml.Node]bool // Values that need no further traversal at other paths.
+	active       map[*yaml.Node]bool // Nodes on the current recursion stack.
+	missing      []string
+	skipChildren bool
+}
+
+// checkNode returns false when a skipped subtree may need checking through
+// another alias or merge. A named description only covers its own path.
+func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderPath string) bool {
+	if c.completed[node] || c.active[node] {
+		return true
+	}
+	c.active[node] = true
+	complete := true
 	switch node.Kind {
 	case yaml.MappingNode:
 		for _, entry := range MappingEntries(node) {
-			c.checkEntry(entry, path)
+			if !c.checkEntry(entry, path, renderPath) {
+				complete = false
+			}
 		}
 	case yaml.AliasNode:
-		if !c.checked[node.Alias] {
-			c.checked[node.Alias] = true
-			c.checkNode(node.Alias, path)
-		}
+		complete = c.checkNode(node.Alias, path, renderPath)
 	case yaml.SequenceNode:
 		for i, child := range node.Content {
-			c.checkNode(child, childPath(path, fmt.Sprintf("[%d]", i)))
+			var childRenderPath string
+			if c.skipChildren {
+				childRenderPath = FormatNextListKeyPrefix(renderPath, i)
+				if hasNonEmptyDescription(parseNodeComment(child, false)) {
+					continue
+				}
+				if hasNonEmptyDescription(c.comments[childRenderPath]) {
+					complete = false
+					continue
+				}
+			}
+			childStrictPath := childPath(path, fmt.Sprintf("[%d]", i))
+			if !c.checkNode(child, childStrictPath, childRenderPath) {
+				complete = false
+			}
 		}
 	}
+	delete(c.active, node)
+	if complete {
+		c.completed[node] = true
+	}
+	return complete
 }
 
-func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string) {
-	if c.checked[entry.Key] {
-		return
+func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string, parentRenderPath string) bool {
+	if c.checked[entry.Key] && c.completed[entry.Value] {
+		return true
 	}
-	c.checked[entry.Key] = true
 	path := childPath(parentPath, entry.Key.Value)
 	pathString := strings.Join(path, ".")
-	// Rendering reports comment warnings, so keep the strict check silent.
-	if _, ok := c.comments[pathString]; !ok && strings.TrimSpace(parseNodeComment(entry.Key, false).Description) == "" {
-		c.missing = append(c.missing, pathString)
+	legacyStrict, hasLegacyStrict := c.comments[pathString]
+	hasNodeDesc := false
+	if !hasLegacyStrict || (c.skipChildren && !hasNonEmptyDescription(legacyStrict)) {
+		// Rendering reports comment warnings, so keep the strict check silent.
+		hasNodeDesc = hasNonEmptyDescription(parseNodeComment(entry.Key, false))
 	}
-	c.checkNode(entry.Value, path)
+	if !c.checked[entry.Key] {
+		c.checked[entry.Key] = true
+		// An empty legacy comment still satisfies the key itself.
+		if !hasLegacyStrict && !hasNodeDesc {
+			c.missing = append(c.missing, pathString)
+		}
+	}
+	if c.skipChildren && (hasNodeDesc || hasNonEmptyDescription(legacyStrict)) {
+		return false
+	}
+	var childRenderPath string
+	if c.skipChildren {
+		childRenderPath = FormatNextObjectKeyPrefix(parentRenderPath, entry.Key.Value)
+	}
+	return c.checkNode(entry.Value, path, childRenderPath)
 }
 
 func childPath(parent []string, name string) []string {

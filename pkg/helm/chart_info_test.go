@@ -122,6 +122,389 @@ client:
 	suite.EqualError(err, "values without documentation: \nserver.enabled\nclient\nclient.token")
 }
 
+func (suite *ChartParsingTestSuite) TestSkipChildrenWithoutStrictMode() {
+	dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", "service: {port: 80}\n")
+	_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{SkipChildrenOfDocumentedValues: true})
+	suite.NoError(err)
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipChildrenSharedValues() {
+	for _, tc := range []struct {
+		name         string
+		defaults     string
+		api          string
+		worker       string
+		allowedPaths []string
+		missing      string
+	}{
+		{
+			name:         "list alias",
+			defaults:     "# -- Defaults\ndefaults: &hosts [{port: 80}]\n",
+			api:          "# api[0] -- API port settings\napi: *hosts\n",
+			worker:       "worker: *hosts\n",
+			allowedPaths: []string{"api", "worker"},
+			missing:      "worker.[0].port",
+		},
+		{
+			name:         "merged list",
+			defaults:     "# -- Defaults\ndefaults: &base {ports: [{number: 80}]}\n",
+			api:          "# api.ports[0] -- Public API port\napi: {<<: *base}\n",
+			worker:       "worker: {<<: *base}\n",
+			allowedPaths: []string{"api", "worker", "api.ports", "worker.ports"},
+			missing:      "worker.ports.[0].number",
+		},
+		{
+			name:         "merged map",
+			defaults:     "# -- Defaults\ndefaults: &base {service: {port: 80}}\n",
+			api:          "# api.service -- API settings\napi: {<<: *base}\n",
+			worker:       "worker: {<<: *base}\n",
+			allowedPaths: []string{"api", "worker", "worker.service"},
+			missing:      "worker.service.port",
+		},
+	} {
+		for _, order := range []struct{ name, consumers string }{
+			{"api first", tc.api + tc.worker},
+			{"worker first", tc.worker + tc.api},
+		} {
+			suite.Run(tc.name+"/"+order.name, func() {
+				dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.defaults+order.consumers)
+				_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
+					StrictMode:                     true,
+					SkipChildrenOfDocumentedValues: true,
+					AllowedMissingValuePaths:       tc.allowedPaths,
+				})
+				suite.EqualError(err, "values without documentation: \n"+tc.missing)
+			})
+		}
+	}
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipChildren() {
+	const controller = "controller: {port: 80}"
+	const ignored = `
+# @ignore
+private: {port: 80}
+# @ignored
+# -- Internal settings
+internal: {name: test}
+`
+	suite.T().Cleanup(viper.Reset)
+	for _, tc := range []struct {
+		name           string
+		values         string
+		includeIgnored bool
+		wantWarning    bool
+		allowedPaths   []string
+		allowedRegexps []*regexp.Regexp
+		strict         string
+		skip           string
+	}{
+		{
+			name: "umbrella chart and explicit children",
+			values: `
+# -- Overrides for the database subchart
+database:
+  # -- Enable the database
+  enabled: true
+  # -- Connection settings
+  connection:
+    tls: {secret: cert}
+  replicas: 2
+`,
+			strict: "database.connection.tls\ndatabase.connection.tls.secret\ndatabase.replicas",
+		},
+		{
+			name: "malformed tag on a documented child warns once",
+			values: `
+# -- Database overrides
+database:
+  # database.port -- Database port
+  # @default invalid
+  port: 5432
+`,
+			wantWarning: true,
+		},
+		{
+			name: "intermediate maps and siblings",
+			values: `
+controller:
+  # -- Network settings
+  service: {port: 80}
+  # -- Image options
+  image: {tag: latest}
+worker:
+  # -- Limits
+  limits: {cpu: 1}
+  name: job
+`,
+			strict: "controller\ncontroller.service.port\ncontroller.image.tag\nworker\nworker.limits.cpu\nworker.name",
+			skip:   "controller\nworker\nworker.name",
+		},
+		{
+			name: "empty containers and metadata without descriptions",
+			values: `
+emptyMap: {}
+emptyList: []
+# -- (object)
+typed: {key: 1}
+# @section -- Network
+network: {port: 80}
+# --
+blank: {key: 1}
+`,
+			strict: "emptyMap\nemptyList\ntyped\ntyped.key\nnetwork\nnetwork.port\nblank\nblank.key",
+			skip:   "emptyMap\nemptyList\ntyped\ntyped.key\nnetwork\nnetwork.port\nblank\nblank.key",
+		},
+		{
+			name: "only nonempty legacy descriptions cover children",
+			values: `
+# parent --
+parent: {key: 1}
+# typed -- (object)
+typed: {key: 2}
+# other -- Other settings
+other: {key: 3}
+`,
+			strict: "parent.key\ntyped.key\nother.key",
+			skip:   "parent.key\ntyped.key",
+		},
+		{
+			name:   "documented list",
+			values: "# -- Host overrides\nhosts:\n  - host: one\n  - host: two\n",
+			strict: "hosts.[0].host\nhosts.[1].host",
+		},
+		{
+			name: "documented item",
+			values: `
+hosts:
+  # -- Primary host
+  - host: one
+  - host: two
+`,
+			strict: "hosts\nhosts.[0].host\nhosts.[1].host",
+			skip:   "hosts\nhosts.[1].host",
+		},
+		{
+			name: "legacy item and empty item description",
+			values: `
+hosts:
+  # hosts[0] -- Primary host
+  - host: one
+  # hosts[1] --
+  - host: two
+`,
+			strict: "hosts\nhosts.[0].host\nhosts.[1].host",
+			skip:   "hosts\nhosts.[1].host",
+		},
+		{
+			name: "description belongs to first field",
+			values: `
+hosts:
+  -
+    # -- DNS name
+    host: one
+    port: 80
+`,
+			strict: "hosts\nhosts.[0].port",
+			skip:   "hosts\nhosts.[0].port",
+		},
+		{
+			name: "nested lists and legacy map paths",
+			values: `
+groups:
+  - - name: a
+      # groups[0][0].config -- Settings
+      config: {id: 1}
+    - name: b
+      # groups.[0].[1].config -- Settings
+      config: {id: 2}
+`,
+			strict: "groups\ngroups.[0].[0].name\ngroups.[0].[0].config\ngroups.[0].[0].config.id\ngroups.[0].[1].name\ngroups.[0].[1].config.id",
+			skip:   "groups\ngroups.[0].[0].name\ngroups.[0].[0].config\ngroups.[0].[0].config.id\ngroups.[0].[1].name",
+		},
+		{
+			name: "render paths do not exempt leaf keys",
+			values: `
+service:
+  annotations:
+    # service.annotations."external-dns.alpha.kubernetes.io/hostname" -- DNS name
+    "external-dns.alpha.kubernetes.io/hostname": example.org
+extraVolumes:
+  -
+    # extraVolumes[0].name -- Volume name
+    name: cache
+`,
+			strict: "service\nservice.annotations\nservice.annotations.external-dns.alpha.kubernetes.io/hostname\nextraVolumes\nextraVolumes.[0].name",
+			skip:   "service\nservice.annotations\nservice.annotations.external-dns.alpha.kubernetes.io/hostname\nextraVolumes\nextraVolumes.[0].name",
+		},
+		{
+			name: "quoted legacy map paths",
+			values: `
+annotations:
+  # annotations."with spaces" -- Options
+  "with spaces": {key: 1}
+  # annotations."a.b" --
+  "a.b": {key: 2}
+`,
+			strict: "annotations\nannotations.with spaces\nannotations.with spaces.key\nannotations.a.b\nannotations.a.b.key",
+			skip:   "annotations\nannotations.with spaces\nannotations.with spaces.key\nannotations.a.b\nannotations.a.b.key",
+		},
+		{
+			name: "inline descriptions cover maps with quoted keys",
+			values: `
+# -- Options
+"with spaces": {key: 1}
+# -- Settings
+"a.b": {key: 2}
+`,
+			strict: "with spaces.key\na.b.key",
+		},
+		{
+			name:           "exemptions use dot-joined list paths",
+			values:         "hosts: [{host: one}, {host: two}, {host: three}]",
+			allowedPaths:   []string{"hosts.[0].host", "hosts[2].host"},
+			allowedRegexps: []*regexp.Regexp{regexp.MustCompile(`^hosts\.\[1\]\.host$`)},
+			strict:         "hosts\nhosts.[2].host",
+			skip:           "hosts\nhosts.[2].host",
+		},
+		{
+			name: "exact path exemption", values: controller,
+			allowedPaths: []string{"controller"},
+			strict:       "controller.port", skip: "controller.port",
+		},
+		{
+			name: "anchored regexp", values: controller,
+			allowedRegexps: []*regexp.Regexp{regexp.MustCompile("^controller$")},
+			strict:         "controller.port", skip: "controller.port",
+		},
+		{
+			name: "regexp matches descendants", values: controller,
+			allowedRegexps: []*regexp.Regexp{regexp.MustCompile("controller")},
+		},
+		{name: "ignored values", values: ignored},
+		{
+			name: "include ignored values", values: ignored, includeIgnored: true,
+			strict: "private\nprivate.port\ninternal.name", skip: "private\nprivate.port",
+		},
+		{
+			name:   "recursive alias checks each key once",
+			values: "config: &config {self: *config, port: 80}\n",
+			strict: "config\nconfig.self\nconfig.port",
+			skip:   "config\nconfig.self\nconfig.port",
+		},
+		{
+			name:   "alias exposes fields skipped at the anchor",
+			values: "# -- Defaults\ndefaults: &base {key: 1}\ncopy: *base\n",
+			strict: "defaults.key\ncopy",
+			skip:   "copy\ncopy.key",
+		},
+		{
+			name: "merge exposes fields skipped at the anchor",
+			values: `
+# -- Defaults
+defaults: &defaults {port: 80}
+api:
+  <<: *defaults
+`,
+			strict: "defaults.port\napi",
+			skip:   "api\napi.port",
+		},
+		{
+			name: "documented alias leaves fields for the next consumer",
+			values: `
+# -- Defaults
+defaults: &defaults {port: 80}
+# -- API settings
+api: *defaults
+worker: *defaults
+`,
+			strict: "defaults.port\nworker",
+			skip:   "worker\nworker.port",
+		},
+		{
+			name: "documented merge leaves fields for the next consumer",
+			values: `
+# -- Defaults
+defaults: &defaults {port: 80}
+# -- API settings
+api:
+  <<: *defaults
+worker:
+  <<: *defaults
+`,
+			strict: "defaults.port\nworker",
+			skip:   "worker\nworker.port",
+		},
+		{
+			name: "only the first alias in a list is documented",
+			values: `
+# -- Host defaults
+defaults: &item {host: example.org, port: 80}
+hosts:
+  # -- Primary host
+  - *item
+  - *item
+`,
+			strict: "defaults.host\ndefaults.port\nhosts",
+			skip:   "hosts\nhosts.[1].host\nhosts.[1].port",
+		},
+		{
+			name: "field under an alias requires the strict path",
+			values: `
+# -- Host defaults
+defaults: &item {tls: {enabled: true}}
+hosts:
+  # hosts[0].tls -- TLS options
+  - *item
+`,
+			strict: "defaults.tls\ndefaults.tls.enabled\nhosts",
+			skip:   "hosts\nhosts.[0].tls\nhosts.[0].tls.enabled",
+		},
+		{
+			name: "named list item follows the alias render path",
+			values: `
+# -- Host defaults
+defaults: &item {ports: [{number: 80}]}
+hosts:
+  # hosts[0].ports[0] -- Public port
+  - *item
+`,
+			strict: "defaults.ports\ndefaults.ports.[0].number\nhosts",
+			skip:   "hosts\nhosts.[0].ports",
+		},
+	} {
+		suite.Run(tc.name, func() {
+			warnings := captureWarnings(suite.T())
+			viper.Set("include-ignored-values", tc.includeIgnored)
+			dir := suite.writeChart("apiVersion: v2\nname: strict\nversion: 0.1.0\n", tc.values)
+			info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+			suite.Require().NoError(err)
+			for _, mode := range []struct {
+				skip    bool
+				missing string
+			}{
+				{false, tc.strict},
+				{true, tc.skip},
+			} {
+				err := helm.CheckDocumentation(info.ChartValues, info.ChartValuesDescriptions, helm.ChartValuesDocumentationParsingConfig{
+					StrictMode:                     true,
+					SkipChildrenOfDocumentedValues: mode.skip,
+					AllowedMissingValuePaths:       tc.allowedPaths,
+					AllowedMissingValueRegexps:     tc.allowedRegexps,
+				})
+				if mode.missing == "" {
+					suite.NoError(err, "skip=%t", mode.skip)
+				} else {
+					suite.EqualError(err, "values without documentation: \n"+mode.missing, "skip=%t", mode.skip)
+				}
+			}
+			if tc.wantWarning {
+				suite.Equal(1, strings.Count(warnings.String(), "Malformed @default annotation"))
+			}
+		})
+	}
+}
+
 func (suite *ChartParsingTestSuite) TestExtraSectionsWithDescriptionAndDefault() {
 	chartPath := filepath.Join("test-fixtures", "extra-sections")
 	info, err := helm.ParseChartInformation(chartPath, helm.ChartValuesDocumentationParsingConfig{})
