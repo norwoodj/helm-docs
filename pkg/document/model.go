@@ -49,8 +49,9 @@ type sections struct {
 }
 
 type section struct {
-	SectionName  string
-	SectionItems []valueRow
+	SectionName      string
+	SectionItems     []valueRow
+	HasExampleColumn bool
 }
 
 type extra struct {
@@ -161,6 +162,7 @@ func getSectionedValueRows(valueRows []valueRow) sections {
 	for _, row := range valueRows {
 		if row.Section == "" {
 			valueRowsSectionSorted.DefaultSection.SectionItems = append(valueRowsSectionSorted.DefaultSection.SectionItems, row)
+			valueRowsSectionSorted.DefaultSection.HasExampleColumn = valueRowsSectionSorted.DefaultSection.HasExampleColumn || row.Example != ""
 			continue
 		}
 
@@ -169,14 +171,16 @@ func getSectionedValueRows(valueRows []valueRow) sections {
 			if section.SectionName == row.Section {
 				containsSection = true
 				valueRowsSectionSorted.Sections[i].SectionItems = append(valueRowsSectionSorted.Sections[i].SectionItems, row)
+				valueRowsSectionSorted.Sections[i].HasExampleColumn = section.HasExampleColumn || row.Example != ""
 				break
 			}
 		}
 
 		if !containsSection {
 			valueRowsSectionSorted.Sections = append(valueRowsSectionSorted.Sections, section{
-				SectionName:  row.Section,
-				SectionItems: []valueRow{row},
+				SectionName:      row.Section,
+				SectionItems:     []valueRow{row},
+				HasExampleColumn: row.Example != "",
 			})
 		}
 	}

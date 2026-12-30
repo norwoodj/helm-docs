@@ -226,18 +226,19 @@ func getValuesTableTemplates() string {
 
 	valuesSectionBuilder.WriteString(`{{ define "chart.valueExampleColumnRenderMd" }}{{ .MarkdownExample }}{{ end }}`)
 
-	const header = `| Key | Type | Default | Description |{{ if $.HasExampleColumn }} Example |{{ end }}
-|-----|------|---------|-------------|{{ if $.HasExampleColumn }}---------|{{ end }}
+	const header = `| Key | Type | Default | Description |{{ if $hasExampleColumn }} Example |{{ end }}
+|-----|------|---------|-------------|{{ if $hasExampleColumn }}---------|{{ end }}
 `
 	// Escape here because HTML shares several column templates.
 	const row = `| {{ include "chart.valueKeyColumnRenderMd" . | escapeMarkdownTableCell }}` +
 		` | {{ include "chart.valueTypeColumnRenderMd" . | escapeMarkdownTableCell }}` +
 		` | {{ include "chart.valueDefaultColumnRenderMd" . | escapeMarkdownTableCell }}` +
 		` | {{ include "chart.valueDescriptionColumnRenderMd" . | escapeMarkdownTableCell }} |` +
-		`{{ if $.HasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
+		`{{ if $hasExampleColumn }} {{ template "chart.valueExampleColumnRenderMd" . }} |{{ end }}`
 	valuesSectionBuilder.WriteString(`{{ define "chart.valuesTable" }}`)
 	valuesSectionBuilder.WriteString("{{ if .Sections.Sections }}")
 	valuesSectionBuilder.WriteString("{{ range .Sections.Sections }}")
+	valuesSectionBuilder.WriteString("{{ $hasExampleColumn := .HasExampleColumn }}")
 	valuesSectionBuilder.WriteString("\n")
 	valuesSectionBuilder.WriteString("\n### {{ .SectionName }}\n")
 	valuesSectionBuilder.WriteString("\n")
@@ -247,6 +248,7 @@ func getValuesTableTemplates() string {
 	valuesSectionBuilder.WriteString("  {{- end }}")
 	valuesSectionBuilder.WriteString("{{- end }}")
 	valuesSectionBuilder.WriteString("{{ if .Sections.DefaultSection.SectionItems}}")
+	valuesSectionBuilder.WriteString("{{ $hasExampleColumn := .Sections.DefaultSection.HasExampleColumn }}")
 	valuesSectionBuilder.WriteString("\n")
 	valuesSectionBuilder.WriteString("\n### {{ .Sections.DefaultSection.SectionName }}\n")
 	valuesSectionBuilder.WriteString("\n")
@@ -256,6 +258,7 @@ func getValuesTableTemplates() string {
 	valuesSectionBuilder.WriteString("  {{- end }}")
 	valuesSectionBuilder.WriteString("{{ end }}")
 	valuesSectionBuilder.WriteString("{{ else }}")
+	valuesSectionBuilder.WriteString("{{ $hasExampleColumn := .HasExampleColumn }}")
 	valuesSectionBuilder.WriteString(header)
 	valuesSectionBuilder.WriteString("  {{- range .Values }}")
 	valuesSectionBuilder.WriteString("\n" + row)
@@ -318,7 +321,7 @@ func getValuesTableTemplates() string {
 
 {{ define "chart.valuesTableHtml" }}
 {{ if .Sections.Sections }}
-{{- range .Sections.Sections }}
+{{- range .Sections.Sections }}{{ $hasExampleColumn := .HasExampleColumn }}
 <h3>{{- .SectionName }}</h3>
 <table>
 	<thead>
@@ -326,7 +329,7 @@ func getValuesTableTemplates() string {
 		<th>Type</th>
 		<th>Default</th>
 		<th>Description</th>
-		{{- if $.HasExampleColumn }}
+		{{- if $hasExampleColumn }}
 		<th>Example</th>
 		{{- end }}
 	</thead>
@@ -337,7 +340,7 @@ func getValuesTableTemplates() string {
 			<td>{{ template "chart.valueTypeColumnRenderHtml" . }}</td>
 			<td>{{ template "chart.valueDefaultColumnRenderHtml" . }}</td>
 			<td>{{ template "chart.valueDescriptionColumnRenderHtml" . }}</td>
-			{{- if $.HasExampleColumn }}
+			{{- if $hasExampleColumn }}
 			<td>{{ template "chart.valueExampleColumnRenderHtml" . }}</td>
 			{{- end }}
 		</tr>
@@ -345,7 +348,7 @@ func getValuesTableTemplates() string {
 	</tbody>
 </table>
 {{- end }}
-{{ if .Sections.DefaultSection.SectionItems }}
+{{ if .Sections.DefaultSection.SectionItems }}{{ $hasExampleColumn := .Sections.DefaultSection.HasExampleColumn }}
 <h3>{{- .Sections.DefaultSection.SectionName }}</h3>
 <table>
 	<thead>
@@ -353,7 +356,7 @@ func getValuesTableTemplates() string {
 		<th>Type</th>
 		<th>Default</th>
 		<th>Description</th>
-		{{- if $.HasExampleColumn }}
+		{{- if $hasExampleColumn }}
 		<th>Example</th>
 		{{- end }}
 	</thead>
@@ -364,7 +367,7 @@ func getValuesTableTemplates() string {
 		<td>{{ template "chart.valueTypeColumnRenderHtml" . }}</td>
 		<td>{{ template "chart.valueDefaultColumnRenderHtml" . }}</td>
 		<td>{{ template "chart.valueDescriptionColumnRenderHtml" . }}</td>
-		{{- if $.HasExampleColumn }}
+		{{- if $hasExampleColumn }}
 		<td>{{ template "chart.valueExampleColumnRenderHtml" . }}</td>
 		{{- end }}
 	</tr>

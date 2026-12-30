@@ -274,6 +274,92 @@ enabled: true
 	assert.Contains(t, out.String(), "<td><pre>&lt;value&gt;</pre></td>")
 }
 
+func TestValuesTableExampleColumnBySection(t *testing.T) {
+	viper.Set("values-file", "values.yaml")
+	viper.Set("sort-values-order", FileSortOrder)
+	viper.Set("sort-sections-order", FileSortOrder)
+	t.Cleanup(viper.Reset)
+
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: examples\nversion: 1.0.0\n"), 0o600))
+	const values = `# -- Enable the feature
+# @section -- Settings
+enabled: true
+# -- Log format
+# @section -- Settings
+# @example -- text
+format: json
+# -- Number of replicas
+# @section -- Scaling
+replicas: 1
+# -- Log level
+level: info
+`
+	const custom = `{{ range .Sections.Sections }}{{ .SectionName }}={{ $.HasExampleColumn }};{{ end }}`
+	tests := []struct {
+		name, values string
+		columns      []bool
+	}{
+		{"default without example", values, []bool{true, false, false}},
+		{"default with example", strings.Replace(values, "level: info", "# @example -- debug\nlevel: info", 1), []bool{true, false, true}},
+		{"unsectioned", strings.NewReplacer("# @section -- Settings\n", "", "# @section -- Scaling\n", "").Replace(values), []bool{true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(tt.values), 0o600))
+			info, err := helm.ParseChartInformation(root, helm.ChartValuesDocumentationParsingConfig{})
+			require.NoError(t, err)
+			data, err := getChartTemplateData(info, "", nil, true)
+			require.NoError(t, err)
+			assert.True(t, data.HasExampleColumn)
+			tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
+			require.NoError(t, err)
+
+			var out strings.Builder
+			for _, format := range []struct {
+				name, heading, exampleHeader string
+			}{
+				{"chart.valuesTableMd", "### ", "| Example |"},
+				{"chart.valuesTableHtml", "<h3>", "<th>Example</th>"},
+			} {
+				out.Reset()
+				require.NoError(t, tpl.ExecuteTemplate(&out, format.name, data))
+				tables := strings.Split(out.String(), format.heading)
+				if len(tt.columns) > 1 {
+					require.Empty(t, strings.TrimSpace(tables[0]))
+					tables = tables[1:]
+				}
+				require.Len(t, tables, len(tt.columns), format.name)
+				for i, wantExample := range tt.columns {
+					table := tables[i]
+					assert.Equal(t, wantExample, strings.Contains(table, format.exampleHeader), "%s table %d", format.name, i+1)
+					columns := 4
+					if wantExample {
+						columns++
+					}
+					if format.name == "chart.valuesTableHtml" {
+						assert.Equal(t, columns*strings.Count(table, "<tr>"), strings.Count(table, "<td>"), table)
+					} else {
+						for _, line := range strings.Split(table, "\n") {
+							if strings.HasPrefix(line, "|") {
+								assert.Equal(t, columns+1, strings.Count(line, "|"), line)
+							}
+						}
+					}
+				}
+			}
+
+			if len(tt.columns) > 1 {
+				out.Reset()
+				_, err = tpl.New("custom").Parse(custom)
+				require.NoError(t, err)
+				require.NoError(t, tpl.ExecuteTemplate(&out, "custom", data))
+				assert.Equal(t, "Settings=true;Scaling=true;", out.String())
+			}
+		})
+	}
+}
+
 func TestValuesTableEmptyDefault(t *testing.T) {
 	viper.Reset()
 	viper.Set("values-file", "values.yaml")
