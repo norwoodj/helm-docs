@@ -27,6 +27,11 @@ func parseIgnoreFilePathToRules(filename string) (*ignore.Rules, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open ignore file at %s: %s", filename, err)
 	}
+	defer func() {
+		if err := ignoreFile.Close(); err != nil {
+			log.Warnf("Error closing ignore file %s: %s", filename, err)
+		}
+	}()
 
 	ignoreRules, err := ignore.Parse(bufio.NewReader(ignoreFile))
 	if err != nil {
@@ -99,5 +104,5 @@ func (i IgnoreContext) ShouldIgnore(path string, fi os.FileInfo) bool {
 		return false
 	}
 
-	return i.rules.Ignore(rel, fi)
+	return i.rules.Ignore(filepath.ToSlash(rel), fi)
 }

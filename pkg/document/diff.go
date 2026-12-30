@@ -15,10 +15,10 @@ const (
 func formatDiffPath(chartSearchRoot, outputPath string) (string, error) {
 	rel, err := filepath.Rel(chartSearchRoot, outputPath)
 	if err != nil {
-		return "", fmt.Errorf("cannot make diff path %q relative to chart search root %q: %w", outputPath, chartSearchRoot, err)
+		return "", fmt.Errorf("cannot make diff path \"%s\" relative to chart search root \"%s\": %w", outputPath, chartSearchRoot, err)
 	}
 	if !filepath.IsLocal(rel) {
-		return "", fmt.Errorf("cannot diff output %q outside chart search root %q", outputPath, chartSearchRoot)
+		return "", fmt.Errorf("cannot diff output \"%s\" outside chart search root \"%s\"", outputPath, chartSearchRoot)
 	}
 	return filepath.ToSlash(rel), nil
 }
