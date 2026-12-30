@@ -2014,3 +2014,135 @@ server:
 		{"server", "<<: *base\n", "Server settings"},
 	}, mergeKeyRows(t, helmValues))
 }
+
+func TestOmitParentDefaults(t *testing.T) {
+	t.Cleanup(viper.Reset)
+
+	valuesYAML := `
+# -- Gateway settings.
+gateway:
+  # -- Gateway mode.
+  mode: managed
+  # -- Listener settings.
+  tls:
+    # -- Enable TLS.
+    enabled: false
+
+# -- Custom default parent.
+# @default -- See values.yaml
+customDefault:
+  # -- Child setting.
+  child: 1
+
+# -- YAML notation parent.
+# @notationType -- yaml
+yamlParent:
+  # -- Child setting.
+  child: 1
+
+# -- Partial parent with undocumented sibling.
+partial:
+  # -- Documented child.
+  documented: true
+  undocumented: 2
+
+# -- Parent whose documented child has an undocumented grandchild.
+nestedPartial:
+  # -- Documented child map.
+  inner:
+    # -- Enabled flag.
+    enabled: true
+    hidden: false
+
+# -- Allowed HTTP methods.
+methods:
+  - GET
+  - POST
+
+# -- Empty map.
+emptyMap: {}
+
+# -- Empty list.
+emptyList: []
+
+# -- Documented list of documented items.
+hosts:
+  # -- Primary host.
+  - host: one
+  # -- Secondary host.
+  - host: two
+
+# -- Documented list of maps with documented keys.
+env:
+  -
+    # -- Variable name.
+    name: FOO
+    # -- Variable value.
+    value: bar
+
+# -- Documented list of maps with an undocumented key.
+partialList:
+  -
+    # -- Variable name.
+    name: FOO
+    value: bar
+`
+
+	parseRows := func(omit bool) map[string]valueRow {
+		t.Helper()
+		viper.Set("omit-parent-defaults", omit)
+		info, err := helm.ParseArchivedChart("demo", map[string][]byte{
+			filepath.Join("demo", "Chart.yaml"):  []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+			filepath.Join("demo", "values.yaml"): []byte(valuesYAML),
+		})
+		require.NoError(t, err)
+		rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+		require.NoError(t, err)
+		byKey := make(map[string]valueRow, len(rows))
+		for _, row := range rows {
+			byKey[row.Key] = row
+		}
+		return byKey
+	}
+
+	withoutFlag := parseRows(false)
+	require.Equal(t, "`{\"mode\":\"managed\",\"tls\":{\"enabled\":false}}`", withoutFlag["gateway"].Default)
+	require.True(t, withoutFlag["gateway"].IsDefaultGenerated)
+	require.Equal(t, "`{\"enabled\":false}`", withoutFlag["gateway.tls"].Default)
+
+	withFlag := parseRows(true)
+
+	require.Empty(t, withFlag["gateway"].Default)
+	require.False(t, withFlag["gateway"].IsDefaultGenerated)
+	require.Equal(t, "`\"managed\"`", withFlag["gateway.mode"].Default)
+	require.Empty(t, withFlag["gateway.tls"].Default)
+	require.False(t, withFlag["gateway.tls"].IsDefaultGenerated)
+	require.Equal(t, "`false`", withFlag["gateway.tls.enabled"].Default)
+
+	require.Equal(t, "See values.yaml", withFlag["customDefault"].AutoDefault)
+	require.Empty(t, withFlag["customDefault"].Default)
+	require.False(t, withFlag["customDefault"].IsDefaultGenerated)
+	require.Contains(t, withFlag["yamlParent"].Default, "child: 1")
+	require.False(t, withFlag["yamlParent"].IsDefaultGenerated)
+
+	require.Equal(t, "`{\"documented\":true,\"undocumented\":2}`", withFlag["partial"].Default)
+	require.True(t, withFlag["partial"].IsDefaultGenerated)
+
+	require.Empty(t, withFlag["nestedPartial"].Default)
+	require.False(t, withFlag["nestedPartial"].IsDefaultGenerated)
+	require.Equal(t, "`{\"enabled\":true,\"hidden\":false}`", withFlag["nestedPartial.inner"].Default)
+	require.True(t, withFlag["nestedPartial.inner"].IsDefaultGenerated)
+
+	require.Equal(t, "`[\"GET\",\"POST\"]`", withFlag["methods"].Default)
+	require.True(t, withFlag["methods"].IsDefaultGenerated)
+	require.Equal(t, "`{}`", withFlag["emptyMap"].Default)
+	require.Equal(t, "`[]`", withFlag["emptyList"].Default)
+
+	require.Empty(t, withFlag["hosts"].Default)
+	require.False(t, withFlag["hosts"].IsDefaultGenerated)
+	require.Equal(t, "`{\"host\":\"one\"}`", withFlag["hosts[0]"].Default)
+	require.Empty(t, withFlag["env"].Default)
+	require.False(t, withFlag["env"].IsDefaultGenerated)
+	require.Equal(t, "`[{\"name\":\"FOO\",\"value\":\"bar\"}]`", withFlag["partialList"].Default)
+	require.True(t, withFlag["partialList"].IsDefaultGenerated)
+}
