@@ -4,6 +4,7 @@
 
 - Allow `# @default --` with no value to leave the default column empty.
 - Add `--strict-skip-children` to skip strict checks beneath documented maps, lists, and list items ([#453](https://github.com/norwoodj/helm-docs/pull/453)).
+- Add `--check --diff` to print unified diffs for missing or outdated documentation ([#454](https://github.com/norwoodj/helm-docs/pull/454)).
 
 ### Fixes
 

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path"
@@ -172,7 +174,7 @@ func (messages outdatedDocs) Error() string {
 	return strings.Join(messages, "\n")
 }
 
-func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int) error {
+func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map[string]helm.ChartDocumentationInfo, dryRun bool, parallelism int, out io.Writer) error {
 	templateFiles := viper.GetStringSlice("template-files")
 	badgeStyle := viper.GetString("badge-style")
 	skipVersionFooter := viper.GetBool("skip-version-footer")
@@ -196,7 +198,11 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		return fmt.Errorf("error parsing the linting config: %w", err)
 	}
 
-	var outdated outdatedDocs
+	type outdatedFile struct {
+		path, chartDir, message string
+		diff                    []byte
+	}
+	var files []outdatedFile
 	var failures []error
 	var mu sync.Mutex
 	parallelProcessIterable(documentationInfoToGenerate, parallelism, func(elem interface{}) {
@@ -220,16 +226,44 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 		}
 		if err != nil {
 			mu.Lock()
-			if errors.Is(err, document.ErrDocumentationOutdated) {
-				outdated = append(outdated, err.Error())
+			var outdatedErr *document.DocumentationOutdatedError
+			if errors.As(err, &outdatedErr) {
+				files = append(files, outdatedFile{outdatedErr.Path, info.ChartDirectory, err.Error(), outdatedErr.Diff})
 			} else {
 				failures = append(failures, err)
 			}
 			mu.Unlock()
 		}
 	})
-	if len(outdated) > 0 {
-		slices.Sort(outdated)
+	if len(files) > 0 {
+		slices.SortFunc(files, func(a, b outdatedFile) int {
+			return cmp.Or(cmp.Compare(a.path, b.path), cmp.Compare(a.chartDir, b.chartDir))
+		})
+		var chartsByOutput map[string][]string
+		outdated := make(outdatedDocs, len(files))
+		writeFailed := false
+		for i, file := range files {
+			outdated[i] = file.message
+			if len(file.diff) == 0 {
+				continue
+			}
+			if chartsByOutput == nil {
+				chartsByOutput = groupChartsByOutput(documentationInfoToGenerate, viper.GetString("output-file"))
+			}
+			if charts := chartsByOutput[file.path]; len(charts) > 1 {
+				if i == 0 || file.path != files[i-1].path {
+					slices.Sort(charts)
+					failures = append(failures, fmt.Errorf("conflicting output path %s for charts: %s", file.path, strings.Join(charts, ", ")))
+				}
+				continue
+			}
+			if !writeFailed {
+				if _, err := out.Write(file.diff); err != nil {
+					failures = append(failures, err)
+					writeFailed = true
+				}
+			}
+		}
 		if len(failures) == 0 {
 			return outdated
 		}
@@ -238,14 +272,29 @@ func writeDocumentation(chartSearchRoot string, documentationInfoByChartPath map
 	return errors.Join(failures...)
 }
 
+// Include charts whose output already matches, since applying another chart's
+// patch to the same path would make their documentation outdated.
+func groupChartsByOutput(charts map[string]helm.ChartDocumentationInfo, outputFile string) map[string][]string {
+	byOutput := make(map[string][]string)
+	for dir := range charts {
+		path := filepath.Join(dir, outputFile)
+		byOutput[path] = append(byOutput[path], dir)
+	}
+	return byOutput
+}
+
 func helmDocs(cmd *cobra.Command, _ []string) error {
 	cmd.SilenceUsage = true
 	initializeCli()
 
 	chartSearchRoot := viper.GetString("chart-search-root")
 	dryRun := viper.GetBool("dry-run")
-	if dryRun && viper.GetBool("check") {
+	check := viper.GetBool("check")
+	if dryRun && check {
 		return errors.New("--check and --dry-run cannot be used together")
+	}
+	if viper.GetBool("diff") && !check {
+		return errors.New("--diff requires --check")
 	}
 	if viper.IsSet("template-left-delimiter") != viper.IsSet("template-right-delimiter") {
 		return errors.New("--template-left-delimiter and --template-right-delimiter must be set together")
@@ -270,7 +319,7 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	}
 
 	// Check every readable chart even when another selected chart failed to parse.
-	generationErr := writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism)
+	generationErr := writeDocumentation(chartSearchRoot, documentationInfoByChartPath, dryRun, parallelism, cmd.OutOrStdout())
 	if err != nil {
 		return errors.Join(err, generationErr)
 	}
