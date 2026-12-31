@@ -465,6 +465,8 @@ legacyObject:
 }
 
 func TestStandaloneTypeTagTables(t *testing.T) {
+	viper.Set("render-null-defaults", false)
+	t.Cleanup(viper.Reset)
 	root := t.TempDir()
 	files := map[string][]byte{
 		filepath.Join(root, "Chart.yaml"): []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
@@ -523,4 +525,15 @@ func TestStandaloneTypeTagTables(t *testing.T) {
 	assert.Contains(t, htmlOut, "<pre lang=\"yaml\">\n443\n</pre>")
 	assert.NotContains(t, htmlOut, "<pre lang=\"int/port\">")
 	assert.NotContains(t, htmlOut, "@type --")
+
+	viper.Set("render-null-defaults", true)
+	data.Values, err = getSortedValuesTableRows(info.ChartValues.Content[0], info.ChartValuesDescriptions)
+	require.NoError(t, err)
+	md.Reset()
+	html.Reset()
+	require.NoError(t, tpl.ExecuteTemplate(&md, "chart.valuesTableMd", data))
+	require.NoError(t, tpl.ExecuteTemplate(&html, "chart.valuesTableHtml", data))
+	assert.Equal(t, strings.ReplaceAll(mdOut, "`nil`", "`null`"), md.String())
+	assert.Contains(t, html.String(), "<pre lang=\"json\">\nnull\n</pre>")
+	assert.Equal(t, htmlOut, html.String())
 }

@@ -334,8 +334,9 @@ controller:
 
 ### Nil values
 
-For a key with an empty (`nil`) default, specify its type in parentheses at the start of the description.
-Otherwise, helm-docs renders the type as `string` and the default as `` `nil` ``. Both comment styles accept an explicit type.
+For a key with a YAML null or empty default, helm-docs shows `` `nil` `` in the Markdown Default column by default.
+The type is `string` unless you specify it in parentheses at the start of the description or with `# @type --`. Both comment styles accept an explicit type.
+To show `` `null` `` as the default, use [`--render-null-defaults`](#default-values).
 
 ```yaml
 controller:
@@ -386,6 +387,10 @@ resources:
 **Unreleased** · Pass `--omit-parent-defaults` (or set `HELM_DOCS_OMIT_PARENT_DEFAULTS=true`)
 to omit auto-generated defaults on documented maps and lists when all child entries are expanded into separate rows.
 Explicit `@default` overrides and `@notationType` values are preserved.
+
+**Unreleased** · Pass `--render-null-defaults` (or set `HELM_DOCS_RENDER_NULL_DEFAULTS=true`)
+to show generated defaults for YAML null and empty values as `` `null` `` instead of `` `nil` ``.
+YAML and Helm interpret `null` as a null value. Explicit `@default` overrides are preserved.
 
 See [example-charts/custom-template/values.yaml](./example-charts/custom-template/values.yaml).
 

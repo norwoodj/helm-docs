@@ -223,6 +223,7 @@ type valueRowOptions struct {
 	documentLeafNodes     bool
 	inheritSections       bool
 	omitParentDefaults    bool
+	renderNullDefaults    bool
 	ignoreNonDescriptions bool
 	section               string
 }
@@ -484,6 +485,9 @@ func createValueRowsFromFieldWithCoverage(
 		switch value.Tag {
 		case nullTag:
 			leafValueRow, err := createValueRow(prefix, nil, description, autoDescription, key.Column, key.Line)
+			if options.renderNullDefaults && leafValueRow.IsDefaultGenerated {
+				leafValueRow.Default = "`null`"
+			}
 			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case strTag:
 			// extra check to see if the node is a string, but @notationType was declared

@@ -1032,6 +1032,78 @@ animals:
 	assert.Equal(t, "", valuesRows[3].AutoDescription)
 }
 
+func TestRenderNullDefaults(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	info, err := helm.ParseArchivedChart("demo", map[string][]byte{
+		filepath.Join("demo", "Chart.yaml"): []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+		filepath.Join("demo", "values.yaml"): []byte(`
+explicitNull: &unset null
+alias: *unset
+tilde: ~
+items:
+  - null
+
+# -- (int) Fixed port.
+empty:
+
+# -- Optional port.
+# @type -- int
+# @notationType -- yaml
+annotated: null
+
+# -- New-style override.
+# @default -- Use allocated port
+custom: null
+
+# legacy -- Legacy override.
+# @default -- ` + "`nil`" + `
+legacy:
+
+# -- Blank override.
+# @default --
+blank: null
+`),
+	})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		want    string
+	}{
+		{"disabled", false, "`nil`"},
+		{"enabled", true, "`null`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Set("render-null-defaults", tc.enabled)
+			rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, false)
+			require.NoError(t, err)
+			byKey := make(map[string]valueRow, len(rows))
+			for _, row := range rows {
+				byKey[row.Key] = row
+			}
+			for _, key := range []string{"explicitNull", "alias", "tilde", "items[0]", "empty", "annotated"} {
+				require.Contains(t, byKey, key)
+				assert.Equal(t, tc.want, byKey[key].Default, key)
+				assert.Equal(t, tc.want, byKey[key].MultilineDefault(), key)
+				assert.True(t, byKey[key].IsDefaultGenerated, key)
+			}
+			assert.Equal(t, stringType, byKey["explicitNull"].Type)
+			assert.Equal(t, intType, byKey["empty"].Type)
+			assert.Equal(t, "Fixed port.", byKey["empty"].Description)
+			assert.Equal(t, intType, byKey["annotated"].Type)
+			assert.Equal(t, yamlType, byKey["annotated"].NotationType)
+			assert.Equal(t, "Optional port.", byKey["annotated"].Description)
+
+			for key, want := range map[string]string{"custom": "Use allocated port", "legacy": "`nil`", "blank": ""} {
+				require.Contains(t, byKey, key)
+				assert.Equal(t, want, byKey[key].MultilineDefault(), key)
+				assert.False(t, byKey[key].IsDefaultGenerated, key)
+			}
+		})
+	}
+}
+
 func TestNilValuesWithDefaults(t *testing.T) {
 	helmValues := parseYamlValues(`
 animals:

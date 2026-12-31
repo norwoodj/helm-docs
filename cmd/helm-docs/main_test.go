@@ -917,6 +917,50 @@ gateway:
 	})
 }
 
+func TestRenderNullDefaults(t *testing.T) {
+	t.Setenv("HELM_DOCS_RENDER_NULL_DEFAULTS", "")
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	depDir := filepath.Join(root, "charts", "cache")
+	require.NoError(t, os.MkdirAll(depDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte(`apiVersion: v2
+name: demo
+version: 0.1.0
+dependencies:
+  - name: cache
+    version: 0.1.0
+    repository: file://./charts/cache
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(`# -- (int) Fixed port.
+# @section -- Networking
+nodePort:
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(depDir, "Chart.yaml"), []byte("apiVersion: v2\nname: cache\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(depDir, "values.yaml"), []byte("# -- Optional address.\naddress: null\n"), 0o600))
+
+	run := func(want string, args ...string) {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root, "-g", root, "-u"}, args...))
+		require.NoError(t, cmd.Execute())
+		doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+		require.NoError(t, err)
+		out := string(doc)
+		require.Contains(t, out, "### Networking\n")
+		require.Contains(t, out, "| nodePort |")
+		require.Contains(t, out, "| cache.address |")
+		require.Contains(t, out, "| nodePort | int | "+want+" | Fixed port. |")
+		require.Contains(t, out, "| cache.address | string | "+want+" | Optional address. |")
+	}
+
+	run("`nil`")
+	run("`null`", "--render-null-defaults")
+	t.Setenv("HELM_DOCS_RENDER_NULL_DEFAULTS", "true")
+	run("`null`")
+}
+
 func TestOmitParentDefaults(t *testing.T) {
 	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "")
 	t.Cleanup(viper.Reset)
