@@ -371,13 +371,18 @@ resources:
   limits: {}
 ```
 
+**Unreleased** · Pass `--omit-parent-defaults` (or set `HELM_DOCS_OMIT_PARENT_DEFAULTS=true`)
+to omit auto-generated defaults on documented maps and lists when all child entries are expanded into separate rows.
+Explicit `@default` overrides and `@notationType` values are preserved.
+
 See [example-charts/custom-template/values.yaml](./example-charts/custom-template/values.yaml).
 
 ### Example values
 
 **Unreleased** · Add `# @example -- <text>` after a value description to show a sample value or accepted options.
-Keep each example on one line. If any displayed value has an example, `.HasExampleColumn` is `true`.
-The Markdown and HTML tables then include an **Example** column with empty cells for values that lack examples.
+Keep each example on one line. Markdown and HTML tables leave the **Example** cell empty for values that lack examples.
+Unsectioned tables use the chart-level `.HasExampleColumn`, which is `true` if any displayed value has an example.
+Sectioned tables use each section's `.HasExampleColumn` to decide whether to show the column, including in **Other Values**.
 
 ```yaml
 logging:
@@ -559,7 +564,7 @@ The method uses `<pre>` and `<br/>` to display non-empty objects, lists, and mul
 
 **Unreleased** · This `README.md.gotmpl` puts **Description** before **Default** and combines all sections into one table.
 Use `# @example -- json | text` after a description to populate the **Allowed Values** column.
-The column appears only if at least one displayed value has an `@example`.
+In the combined table, the column appears only if at least one displayed value has an `@example`.
 
 ```gotemplate
 {{ define "chart.valuesTableMd" -}}
