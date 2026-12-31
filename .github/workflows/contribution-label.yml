@@ -12,7 +12,7 @@ permissions:
   actions: read
   checks: read
   contents: read
-  pull-requests: read
+  pull-requests: write
   issues: write
 
 jobs:
