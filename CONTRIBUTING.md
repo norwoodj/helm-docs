@@ -57,26 +57,31 @@ GO111MODULE=on go get github.com/norwoodj/helm-docs/cmd/helm-docs
 
 ### Ecosystem regression tests
 
-These optional online checks run nightly on the upstream repository. You can also run them before
-a release or when changing chart discovery, generation or validation. They do not run on pull
-requests or block merging.
-
 The runner fetches pinned public repositories, generates documentation and verifies that both
 `--check` and `--check --diff` succeed with empty stdout and leave the generated tree intact.
+Documentation differences are informational. Execution errors, incomplete baselines and failed
+checks fail the run.
+
+When a PR that touches `cmd/**`, `pkg/**`, `go.mod`, `go.sum`, `test/ecosystem/**` or
+`.github/workflows/ecosystem-e2e.yml` is opened, reopened or updated, CI compares the PR merge
+commit with the PR base commit.
+
+By default, nightly upstream runs, RC tag pushes (`v*-rc*`) and `workflow_dispatch` compare
+the candidate with the latest stable tag that points to a different commit.
+For manual runs, set `baseline_ref` to a specific ref or `none` to disable comparison.
+
+CI publishes only a Step Summary and retains no artifacts. To reproduce a failure, select the
+repository with `--repos` and use `--keep-work-dir` to inspect the printed checkout directory.
+Local runs skip comparison unless you supply a baseline binary.
 
 ```sh
 make test-ecosystem
-make test-ecosystem ECOSYSTEM_ARGS='--repos prometheus-community-helm-charts,jenkinsci-helm-charts'
+make test-ecosystem ECOSYSTEM_ARGS='--repos jenkinsci-helm-charts --keep-work-dir'
 make test-ecosystem ECOSYSTEM_ARGS='--baseline /path/to/helm-docs'
 ```
 
-Local runs skip comparison unless you supply `--baseline`. CI also runs on RC tag pushes and via
-`workflow_dispatch`. It selects the latest stable tag whose commit differs from the candidate.
-Set `baseline_ref` to a specific ref or `none` to disable comparison.
-
-Read `ecosystem-e2e-report/summary.md` for stage results and samples. The artifact includes
-`results.json`, logs and full patches under `diffs/`. Documentation differences are informational.
-Execution errors, incomplete baselines and failed checks fail the run. When updating a commit in
+Open `ecosystem-e2e-report/summary.md` for stage results and samples. The same directory contains
+`results.json`, per-stage logs in `logs/` and full patches in `diffs/`. When updating a commit in
 `test/ecosystem/corpus.yaml`, verify the discovered count and skipped paths in `expected`.
 
 ### Benchmarks
