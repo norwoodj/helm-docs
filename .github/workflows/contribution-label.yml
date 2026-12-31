@@ -10,6 +10,8 @@ on:
 
 permissions:
   actions: read
+  checks: read
+  contents: read
   pull-requests: read
   issues: write
 
@@ -24,7 +26,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Sync needs-license-dco with the latest check
+      - name: Resolve the latest check to one open PR
+        id: pr
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,7 +40,6 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
-          label=needs-license-dco
 
           # Editing the PR body starts a new check on the same commit.
           latest=$(gh api -X GET "$repo/actions/workflows/contribution-check.yml/runs" \
@@ -46,21 +48,95 @@ jobs:
               | max_by(.run_number) | "\(.id)/\(.run_attempt)"')
           [[ "$latest" == "$RUN_ID/$ATTEMPT" ]] || exit 0
 
-          result=$(gh api "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
-            --jq '.jobs[] | select(.name == "License & DCO") | .steps[]? |
-              select(.name == "Enforce License & DCO") | .conclusion')
-
           # GitHub omits pull_requests on fork runs. Require a single open match.
-          number=$(gh api -X GET "$repo/pulls" -f "head=$HEAD_OWNER:$HEAD_BRANCH" |
-            jq -r --arg label "$label" --arg result "$result" '
-              map(select(.head.repo.id == (env.HEAD_REPO_ID | tonumber) and
+          gh api -X GET "$repo/pulls" -f "head=$HEAD_OWNER:$HEAD_BRANCH" |
+            jq -r 'map(select(.head.repo.id == (env.HEAD_REPO_ID | tonumber) and
               .head.ref == env.HEAD_BRANCH and .head.sha == env.HEAD_SHA)) |
-              select(length == 1) | .[0] |
-              select(any(.labels[]; .name == $label) != ($result == "failure")) | .number')
-          [[ -n "$number" ]] || exit 0
-          labels="$repo/issues/$number/labels"
-          if [[ "$result" == failure ]]; then
-            gh api --silent -X POST "$labels" -f "labels[]=$label"
-          elif [[ "$result" == success ]]; then
-            gh api --silent -X DELETE "$labels/$label"
+              select(length == 1) | .[0] | select(.user.type != "Bot") |
+              "number=\(.number)", "author=\(.user.login)",
+              "has_label=\(any(.labels[]; .name == "needs-license-dco"))"' >> "$GITHUB_OUTPUT"
+
+      - name: Sync needs-license-dco with the latest check
+        if: steps.pr.outputs.number
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HAS_LABEL: ${{ steps.pr.outputs.has_label }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          label=needs-license-dco
+          job=$(gh api "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "License & DCO")')
+          result=$(jq -r '.steps[]? | select(.name == "Enforce License & DCO") | .conclusion' <<< "$job")
+
+          # Reruns retain the pre-#477 workflow. Its verification step also ran
+          # Git commands, so only explicit contributor errors count as failures.
+          if [[ -z "$result" ]]; then
+            verify=$(jq -r '.steps[]? | select(.name == "Verify DCO sign-off and Apache-2.0 inbound agreement") | .conclusion' <<< "$job")
+            if [[ "$verify" == success ]]; then
+              result=success
+            elif [[ "$verify" == failure ]]; then
+              job_id=$(jq -r '.id' <<< "$job")
+              result=$(gh api "$repo/check-runs/$job_id/annotations" --jq '
+                if any(.[]; .message == "Pull request description is missing required License & DCO checkbox confirmation." or
+                  (.message | startswith("Missing valid DCO Signed-off-by trailer in ")))
+                then "failure" else empty end')
+            fi
           fi
+
+          labels="$repo/issues/$NUMBER/labels"
+          if [[ "$result" == failure && "$HAS_LABEL" == false ]]; then
+            gh api --silent -X POST "$labels" -f "labels[]=$label"
+          elif [[ "$result" == success && "$HAS_LABEL" == true ]]; then
+            gh api --silent -X DELETE "$labels/$label"
+          else
+            echo "PR #$NUMBER: result=${result:-unknown}, $label present=$HAS_LABEL. Skipping label update."
+          fi
+
+      - name: Classify by title
+        if: '!cancelled() && steps.pr.outputs.number'
+        uses: github/issue-labeler@ccca1e16fcb66762200e616fc29b57b940c1cb67 # v3.5
+        with:
+          issue-number: ${{ steps.pr.outputs.number }}
+          configuration-path: .github/issue-labeler.yml
+          enable-versioned-regex: '0'
+          include-title: '1'
+          include-body: '0'
+
+      - name: Label PRs by changed files
+        if: '!cancelled() && steps.pr.outputs.number'
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          pr-number: ${{ steps.pr.outputs.number }}
+
+      - name: Welcome first-time PR authors
+        if: >-
+          !cancelled() && steps.pr.outputs.number &&
+          github.event.workflow_run.display_title == format('PR #{0} (opened)', steps.pr.outputs.number)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          AUTHOR: ${{ steps.pr.outputs.author }}
+          MESSAGE: |
+            Thanks for your first pull request to helm-docs!
+
+            Please review the [licensing and DCO requirements](https://github.com/norwoodj/helm-docs/blob/master/CONTRIBUTING.md#licensing-and-dco).
+            Confirm the Apache-2.0 license grant and copyright authorization in the **License & DCO**
+            section of your PR. Sign off each commit with `git commit -s`.
+        run: |
+          set -euo pipefail
+          first=$(gh api -X GET search/issues -f "q=repo:$GITHUB_REPOSITORY is:pr author:$AUTHOR" \
+            -f sort=created -f order=asc -F per_page=1 --jq '.items[0].number')
+          [[ "$first" == "$NUMBER" ]] || exit 0
+
+          # A rerun of the opening check must not post a second greeting.
+          comments="repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments"
+          greeted=$(gh api --paginate "$comments" --jq '.[] | select(.user.login == "github-actions[bot]" and
+            (.body | contains("Thanks for your first pull request to helm-docs!"))) | .id')
+          [[ -z "$greeted" ]] || exit 0
+          gh api --silent -X POST "$comments" -f "body=$MESSAGE"

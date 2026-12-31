@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Contribution Check
+# workflow_run omits the original PR action. Only greet authors on open.
+run-name: 'PR #${{ github.event.number }} (${{ github.event.action }})'
 
 on:
   pull_request:

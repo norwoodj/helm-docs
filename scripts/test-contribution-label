@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+set -euo pipefail
+
+# Run the workflow's Bash steps against fixture responses. No GitHub token needed.
+workflow=$(dirname "$0")/../.github/workflows/contribution-label.yml
+resolve=$(yq -r '.jobs.label.steps[] | select(.id == "pr") | .run' "$workflow")
+sync_label=$(yq -r '.jobs.label.steps[] | select(.env.HAS_LABEL) | .run' "$workflow")
+welcome=$(yq -r '.jobs.label.steps[] | select(.env.MESSAGE) | .run' "$workflow")
+GITHUB_OUTPUT=$(mktemp)
+trap 'rm -f "$GITHUB_OUTPUT"' EXIT
+export GITHUB_REPOSITORY=owner/repo GITHUB_OUTPUT
+export HEAD_OWNER=alice HEAD_REPO_ID=42 HEAD_BRANCH=feature/docs HEAD_SHA=abc
+export RUN_ID=258 ATTEMPT=2 NUMBER=475 HAS_LABEL=false AUTHOR=alice MESSAGE=welcome
+
+function gh {
+    case "$*" in
+        *' -X POST '*|*' -X DELETE '*) echo "$*" ;;
+        *'/contribution-check.yml/runs'*)
+            echo '{"workflow_runs":[{"head_repository":{"id":42},"id":258,"run_number":2,"run_attempt":2}]}' ;;
+        *'/pulls '*) echo "$pulls" ;;
+        *'/jobs '*) jq -r "$4" <<< "$jobs" ;;
+        *'/annotations '*) jq -r "$4" <<< "$annotations" ;;
+        *'search/issues '*) echo "$first" ;;
+        *'/comments '*) jq -r "$5" <<< "$fixture_comments" ;;
+        *) echo "Unexpected gh call: $*" >&2; exit 1 ;;
+    esac
+}
+export -f gh
+
+function expect_output {
+    local output
+    bash -c "$1" > "$GITHUB_OUTPUT"
+    output=$(cat "$GITHUB_OUTPUT")
+    if [[ "$output" != $2 ]]; then
+        echo "Expected '$2', got '$output'" >&2
+        exit 1
+    fi
+}
+
+pr='{"number":475,"head":{"repo":{"id":42},"ref":"feature/docs","sha":"abc"},"user":{"login":"alice","type":"User"},"labels":[]}'
+export pulls="[$pr]"
+expect_output "$resolve" $'number=475\nauthor=alice\nhas_label=false'
+ATTEMPT=1 expect_output "$resolve" ''
+HEAD_SHA=stale expect_output "$resolve" ''
+pulls="[$pr,$pr]" expect_output "$resolve" ''
+pulls=$(jq '.[0].user.type="Bot"' <<< "$pulls") expect_output "$resolve" ''
+
+# PR #475 reran an older check that combined Git operations and DCO validation.
+export jobs='{"jobs":[{"id":17,"name":"License & DCO","steps":[{"name":"Verify DCO sign-off and Apache-2.0 inbound agreement","conclusion":"failure"}]}]}'
+export annotations='[{"message":"Missing valid DCO Signed-off-by trailer in 1 commit(s)."}]'
+expect_output "$sync_label" '*POST repos/owner/repo/issues/475/labels *needs-license-dco'
+annotations='[{"message":"Git failed"}]' expect_output "$sync_label" '*Skipping label update.'
+jobs=$(jq '.jobs[0].steps[0].name="Enforce License & DCO"' <<< "$jobs")
+expect_output "$sync_label" '*POST repos/owner/repo/issues/475/labels *needs-license-dco'
+HAS_LABEL=true expect_output "$sync_label" '*Skipping label update.'
+jobs=$(jq '.jobs[0].steps[0].conclusion="success"' <<< "$jobs")
+HAS_LABEL=true expect_output "$sync_label" '*DELETE repos/owner/repo/issues/475/labels/needs-license-dco'
+
+export first=475 fixture_comments='[]'
+expect_output "$welcome" '*POST repos/owner/repo/issues/475/comments *body=welcome'
+first=470 expect_output "$welcome" ''
+fixture_comments='[{"id":123,"user":{"login":"github-actions[bot]"},"body":"Thanks for your first pull request to helm-docs!"}]'
+expect_output "$welcome" ''
