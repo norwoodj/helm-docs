@@ -81,8 +81,9 @@ make test-ecosystem ECOSYSTEM_ARGS='--baseline /path/to/helm-docs'
 ```
 
 Open `ecosystem-e2e-report/summary.md` for stage results and samples. The same directory contains
-`results.json`, per-stage logs in `logs/` and full patches in `diffs/`. When updating a commit in
-`test/ecosystem/corpus.yaml`, verify the discovered count and skipped paths in `expected`.
+`results.json`, per-stage logs in `logs/` and full patches in `diffs/`. Reusing `--output-dir`
+clears prior runner reports, logs and patches while leaving unrelated files intact. When updating a
+commit in `test/ecosystem/corpus.yaml`, verify the discovered count and skipped paths in `expected`.
 
 ### Benchmarks
 

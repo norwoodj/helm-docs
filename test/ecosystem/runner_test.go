@@ -413,3 +413,50 @@ func TestTimeoutAndRetry(t *testing.T) {
 	require.False(t, result.CheckoutTransient)
 	require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "40-character commit SHA")
 }
+
+func TestReuseOutputDirCleansStaleArtifacts(t *testing.T) {
+	cfg := localCorpus(t, "alpha", "beta")
+	cfg.CandidateBin = wrapper(t, success+`if [ "$#" = 0 ]; then echo new > changed.md; fi`)
+	cfg.BaselineBin = wrapper(t, success+`echo old > changed.md`)
+
+	// Run 1: alpha with baseline produces logs and diffs/alpha.patch.
+	cfg.Repos = []string{"alpha"}
+	require.True(t, runFixture(t, cfg).Passed)
+	require.FileExists(t, filepath.Join(cfg.OutputDir, "diffs", "alpha.patch"))
+	require.FileExists(t, filepath.Join(cfg.OutputDir, "logs", "alpha-baseline.stdout.log"))
+
+	// Seed unrelated user files and subdirectories that must survive reuse.
+	userFiles := map[string]string{
+		"README.md":                         "user readme\n",
+		"logs/notes.txt":                    "notes\n",
+		"logs/subdir/alpha-init.stdout.log": "nested log\n",
+		"diffs/notes.txt":                   "notes\n",
+		"diffs/subdir/alpha.patch":          "nested patch\n",
+	}
+	for rel, content := range userFiles {
+		full := filepath.Join(cfg.OutputDir, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+		writeFile(t, full, content)
+	}
+
+	// Run 2: beta without baseline must clear stale alpha logs and patch, keeping user files.
+	cfg.BaselineBin = ""
+	cfg.Repos = []string{"beta"}
+	require.True(t, runFixture(t, cfg).Passed)
+	require.NoFileExists(t, filepath.Join(cfg.OutputDir, "diffs", "alpha.patch"))
+	matches, err := filepath.Glob(filepath.Join(cfg.OutputDir, "logs", "alpha-*.log"))
+	require.NoError(t, err)
+	require.Empty(t, matches)
+	require.FileExists(t, filepath.Join(cfg.OutputDir, "logs", "beta-candidate.stdout.log"))
+	for rel, want := range userFiles {
+		require.Equal(t, want, readFile(t, filepath.Join(cfg.OutputDir, rel)))
+	}
+
+	// Invalid invocation must not clear existing reports or logs.
+	savedResults := readFile(t, filepath.Join(cfg.OutputDir, "results.json"))
+	cfg.Repos = []string{"nonexistent"}
+	_, err = run(t.Context(), cfg)
+	require.Error(t, err)
+	require.Equal(t, savedResults, readFile(t, filepath.Join(cfg.OutputDir, "results.json")))
+	require.FileExists(t, filepath.Join(cfg.OutputDir, "logs", "beta-candidate.stdout.log"))
+}
