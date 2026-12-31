@@ -23,3 +23,21 @@ repositories:
     commit: 9ba06e562b62b54efedb49faf5b8a42d494af2a4
     expected:
       discovered: 1
+  - name: opentelemetry-helm-charts
+    repo: open-telemetry/opentelemetry-helm-charts
+    commit: 7e1d857ff0994e061ab4e6274cf6e0043a96eace
+    args: ["--chart-search-root=charts", "--template-files=README.md.gotmpl", "--sort-values-order=file"]
+    expected:
+      discovered: 6
+  - name: traefik-helm-chart
+    repo: traefik/traefik-helm-chart
+    commit: 0941a4745223d155a987fe9dd53de065d4b52708
+    args: ["-o", "VALUES.md"]
+    expected:
+      discovered: 2
+  - name: victoriametrics-helm-charts
+    repo: VictoriaMetrics/helm-charts
+    commit: b58da84024c53e5d1c1790418196983578301987
+    args: ["-c", "charts", "--skip-version-footer", "-t", "hack/docs/template.tmpl", "-t", "_index.md.gotmpl", "-o", "_index.md"]
+    expected:
+      discovered: 27
