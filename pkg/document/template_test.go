@@ -289,6 +289,9 @@ enabled: true
 # @section -- Settings
 # @example -- text
 format: json
+# -- Color the log
+# @section -- Settings
+color: false
 # -- Number of replicas
 # @section -- Scaling
 replicas: 1
