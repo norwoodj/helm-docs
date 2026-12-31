@@ -185,7 +185,7 @@ For example, `HELM_DOCS_CHART_SEARCH_ROOT=charts` sets `--chart-search-root` to 
 
 **Unreleased** · If CI overrides the chart version with `helm package --version`, pass the same version to `helm-docs --chart-version`.
 This updates the version badge and `.Version` in custom templates without editing `Chart.yaml`.
-Specify a valid semantic version. If automatic discovery finds multiple charts, use `-g` to select exactly one.
+Specify a valid semantic version. Automatic discovery skips charts without the default `values.yaml`. If discovery still finds multiple charts, use `-g` to select one.
 
 ```bash
 helm-docs -g charts/myapp --chart-version 0.5.3
@@ -237,6 +237,8 @@ Select the parent with `-g` and enable `-u`.
 helm-docs -c charts -g charts/myapp -u
 ```
 
+See [example-charts/umbrella/Chart.yaml](./example-charts/umbrella/Chart.yaml) and [README.md](./example-charts/umbrella/README.md) for local vendored OCI and HTTP(S) dependencies and the Requirements `Condition` column.
+
 ## `values.yaml` metadata
 
 ### Descriptions
@@ -277,7 +279,7 @@ description on the next line. Inline mentions of `@schema` and `# @schema` lines
 **Unreleased** · Outside `# @raw` blocks, helm-docs skips continuation lines starting with `##` (ignoring leading whitespace) and continues the description on subsequent `#` lines.
 Use `##` for internal notes that belong only in `values.yaml`.
 To output a literal `##` (such as a Markdown heading), write `# ## Heading`.
-Use `# @raw` when you need literal multi-line content; inside `@raw` blocks, helm-docs keeps `##` lines and strips one leading `#` and optional space per line, so `## text` renders as `# text`.
+Use `# @raw` for literal multi-line content. Inside `@raw` blocks, helm-docs keeps `##` lines and strips one leading `#` and optional space per line, so `## text` renders as `# text`.
 
 ```yaml
 # -- Notification context for alerts.
@@ -287,9 +289,11 @@ Use `# @raw` when you need literal multi-line content; inside `@raw` blocks, hel
 notification: {}
 ```
 
-See [example-charts/nginx-ingress-but-auto-comments/values.yaml](./example-charts/nginx-ingress-but-auto-comments/values.yaml).
+See [example-charts/nginx-ingress-but-auto-comments/values.yaml](./example-charts/nginx-ingress-but-auto-comments/values.yaml) and [example-charts/value-annotations/values.yaml](./example-charts/value-annotations/values.yaml).
 
-#### Spaces and dots in keys
+<a id="spaces-and-dots-in-keys"></a>
+
+#### Spaces, dots, and pipes in keys
 
 In full-path comments, quote each key segment that contains a space or a dot.
 
@@ -303,6 +307,8 @@ configMap:
   # configMap."display name" -- Name shown in the dashboard
   display name: Payments
 ```
+
+**Unreleased** · Built-in Markdown tables escape `|` in keys, types, defaults, descriptions, and examples so pipe characters do not split table cells. See [example-charts/special-characters/values.yaml](./example-charts/special-characters/values.yaml).
 
 ### Which values appear in the table
 
@@ -345,11 +351,17 @@ controller:
 | controller.livenessProbe.httpGet.path | string | `"/healthz"` | Health check endpoint |
 | controller.livenessProbe.httpGet.port | string | `"http"` | |
 
+**Unreleased** · helm-docs resolves YAML merge keys (`<<`) using Helm precedence: local keys override merged keys, and earlier anchors win in a merge list. See [example-charts/yaml-merge-keys/values.yaml](./example-charts/yaml-merge-keys/values.yaml).
+
+**Unreleased** · Charts with an empty `values.yaml` document (including comments or an explicit `...` end marker) generate a README without a Values section. See [example-charts/empty-values-comments/values.yaml](./example-charts/empty-values-comments/values.yaml).
+
 ### Nil values
 
-**Unreleased** · Use `--null-default` (or `HELM_DOCS_NULL_DEFAULT`) to display generated YAML null and empty defaults in Markdown as `` `nil` `` (the default) or `` `null` ``.
-Explicit `@default` overrides are preserved.
-The type is `string` unless you specify it in parentheses at the start of the description or with `# @type --`. Both comment styles accept an explicit type.
+By default, YAML null and empty values render as `` `nil` `` in Markdown tables with type `string`.
+
+**Unreleased** · Pass `--null-default null` (or set `HELM_DOCS_NULL_DEFAULT=null`) to display generated YAML null and empty defaults as `` `null` `` instead of `` `nil` `` in Markdown tables. Explicit `@default` overrides stay unchanged.
+
+To specify an explicit type in either comment style, put `(type)` at the start of the description.
 
 ```yaml
 controller:
@@ -360,8 +372,7 @@ controller:
   image:
 ```
 
-**Unreleased** · You can also declare an explicit type with a standalone `# @type -- <type>` metadata tag after `# --` (or a legacy `# key --` comment).
-This sets the `Type` column in Markdown and HTML tables without altering how `Default` is formatted or adding a `(type)` prefix to the description text:
+**Unreleased** · You can also declare an explicit type on any value with a standalone `# @type -- <type>` tag after `# --` or a full-path comment. It sets the **Type** column in Markdown and HTML tables without changing default formatting or putting a `(type)` prefix in the description comment.
 
 ```yaml
 service:
@@ -370,7 +381,7 @@ service:
   nodePort: null
 ```
 
-When multiple type annotations appear on the same key, `# -- (type)` takes precedence over `# @type --`, which takes precedence over `# @notationType --`.
+When multiple type annotations appear on the same key, `# -- (type)` takes precedence over `# @type --`, which takes precedence over `# @notationType --`. See [example-charts/value-annotations/values.yaml](./example-charts/value-annotations/values.yaml).
 
 <a id="default-valuescolumn"></a>
 
@@ -386,8 +397,7 @@ service:
   annotations: {}
 ```
 
-**Unreleased** · Use `# @default --` with no value to leave the default empty.
-This is useful for an object with a description when its fields are documented in their own rows.
+**Unreleased** · Use `# @default --` with no value to leave the default empty, such as on a documented object whose fields have their own rows.
 
 ```yaml
 # -- Resource requests and limits
@@ -398,17 +408,17 @@ resources:
 ```
 
 **Unreleased** · Pass `--omit-parent-defaults` (or set `HELM_DOCS_OMIT_PARENT_DEFAULTS=true`)
-to omit auto-generated defaults on documented maps and lists when all child entries are expanded into separate rows.
-Explicit `@default` overrides and `@notationType` values are preserved.
+to omit generated defaults on documented maps and lists when each direct child has its own visible row.
+Explicit `@default` overrides and `@notationType` values stay unchanged.
 
-See [example-charts/custom-template/values.yaml](./example-charts/custom-template/values.yaml).
+See [example-charts/custom-template/values.yaml](./example-charts/custom-template/values.yaml) and [example-charts/value-annotations/values.yaml](./example-charts/value-annotations/values.yaml).
 
 ### Example values
 
 **Unreleased** · Add `# @example -- <text>` after a value description to show a sample value or accepted options.
-Keep each example on one line. Markdown and HTML tables leave the **Example** cell empty for values that lack examples.
-Unsectioned tables use the chart-level `.HasExampleColumn`, which is `true` if any displayed value has an example.
-Sectioned tables use each section's `.HasExampleColumn` to decide whether to show the column, including in **Other Values**.
+Keep each example on one line. Markdown and HTML tables leave the **Example** cell empty for values without an example.
+Unsectioned tables show the **Example** column when the chart-level `.HasExampleColumn` is `true`.
+Sectioned tables check `.HasExampleColumn` per section, including **Other Values**, and show the column only in sections that have at least one example.
 
 ```yaml
 logging:
@@ -419,6 +429,8 @@ logging:
   # @example -- json | text
   format: json
 ```
+
+See [example-charts/value-annotations/values.yaml](./example-charts/value-annotations/values.yaml).
 
 ### Ignoring values
 
@@ -451,8 +463,8 @@ ingressClass: nginx
 ```
 
 **Unreleased** · With `--inherit-sections`, children and list items inherit the nearest parent section unless they specify their own `@section`.
-To group children without adding a parent row, place just `# @section -- Networking` above the map or list.
-Under strict mode (`-x --inherit-sections`), section-only non-empty maps and lists of maps are accepted without emitting a parent row while every child key is still checked.
+To group children without adding a parent row, place `# @section -- Networking` alone above the map or list.
+Under strict mode (`-x --inherit-sections`), section-only non-empty maps and lists of non-empty maps satisfy strict mode without emitting a parent row, while every child key is still checked.
 
 Once any value declares a section, unsectioned values appear under `### Other Values` after all named sections.
 
@@ -527,18 +539,21 @@ By default, if any requested file is missing, helm-docs appends the [default tem
 Without `-t`, `--require-template-files` requires `README.md.gotmpl` in each chart.
 
 To share a README across charts, put `{{ block "readme" . }}Shared README{{ end }}` in `shared.gotmpl` at the search root.
-For each chart that needs an override, put `{{ define "readme" }}Custom README{{ end }}` in its `README.md.gotmpl`.
+For each chart that needs an override, put `{{ define "readme" }}Custom README{{ end }}` in its `README.md.gotmpl` (overriding a `block` in an earlier `-t` file is **Unreleased**).
 Run the command from the search root.
 
 ```bash
 helm-docs --skip-missing-templates -t ./shared.gotmpl -t README.md.gotmpl
 ```
 
+See [example-charts/custom-template-features/README.md.gotmpl](./example-charts/custom-template-features/README.md.gotmpl) for a chart that combines `block` overrides, `.Annotations`, `include`, `.MultilineDefault`, and `toHTML`.
+
 ### Chart annotations
 
 **Unreleased** · Custom templates can read the `annotations` map in `Chart.yaml` as `.Annotations`.
 Use `{{ index .Annotations "chart.kubee/status" }}` for keys containing dots or slashes.
 If the key or the map is missing, `index` returns an empty string.
+See [example-charts/custom-template-features/README.md.gotmpl](./example-charts/custom-template-features/README.md.gotmpl).
 
 ### Template functions
 
@@ -586,6 +601,8 @@ The method uses `<pre>` and `<br/>` to display non-empty objects, lists, and mul
 {{ define "chart.valueDefaultColumnRenderMd" }}{{ .MultilineDefault }}{{ end }}
 {{ template "chart.valuesSectionMd" . }}
 ```
+
+See [example-charts/custom-template-features/README.md.gotmpl](./example-charts/custom-template-features/README.md.gotmpl).
 
 ### Reorder Markdown columns and show allowed values
 
@@ -674,8 +691,7 @@ If a write to stdout returns an error, helm-docs stops writing diffs and exits w
 | `2` | At least one file is missing or outdated. |
 | `1` | An error occurred, such as a missing `-g` target or a validation failure. Errors take precedence over differences. |
 
-Automatic discovery skips charts without the default `values.yaml`. Selecting such a chart with `-g` causes an error,
-as does specifying a missing file with `-f`. Use `--check` and `--dry-run` separately.
+Automatic discovery skips charts without the default `values.yaml`. Selecting such a chart with `-g` or specifying a missing file with `-f` returns an error. Do not combine `--check` with `--dry-run`.
 
 As with [normal generation](#running-the-binary-directly), include the search root in the `-g` path.
 
@@ -715,10 +731,10 @@ The default patterns for `-z` are `.*service\.type`, `.*image\.repository`, and 
 An exact `-y` match exempts only that key. Its children still need descriptions.
 Strict mode uses dots as path separators, so `-y a.b` matches both a nested key and a top-level key named `a.b`.
 
-With `helm-docs -x --inherit-sections`, a section-only `# @section -- <Name>` comment (without `# --`) on a non-empty map or list of maps satisfies strict mode for that container without emitting a parent row, while still checking every child key.
-Scalar lists, empty `{}` / `[]`, and scalar values still require descriptions.
+**Unreleased** · With `helm-docs -x --inherit-sections`, a section-only `# @section -- <Name>` comment (without `# --`) on a non-empty map or a list of non-empty maps satisfies strict mode for that container without emitting a parent row, while every child key is still checked.
+Scalar lists, nested lists, empty `{}` or `[]`, and scalar values still require descriptions.
 
-Use `helm-docs -x --strict-skip-children` to let a description on a map, list, or list item cover all keys beneath it.
+**Unreleased** · Use `helm-docs -x --strict-skip-children` to let a description on a map, list, or list item cover all keys beneath it across the chart.
 For example, this description covers the database subchart's overrides, including `database.storage.size`.
 
 ```yaml
@@ -732,7 +748,7 @@ The description must contain text. Empty comments, type declarations alone, and 
 still leave its children subject to checks.
 To give a child its own row in the Values table, add a `# -- Description` comment directly above the child key.
 
-**Unreleased** · To skip strict checks beneath a single documented map, list, or list item without enabling `--strict-skip-children` chart-wide, add `# @strict-skip-children` to its comment block:
+**Unreleased** · To skip strict checks beneath a single documented map, list, or list item without enabling `--strict-skip-children` chart-wide, add `# @strict-skip-children` to its comment block.
 
 ```yaml
 # -- Container liveness probe.
@@ -744,7 +760,9 @@ livenessProbe:
 ```
 
 The annotated parent still needs a non-empty description, and other documented parents in the chart keep full strict checks under `-x`.
-For legacy named comments, use `hosts[0]` for list items and dot-separated paths such as `hosts.[0].tls` for map keys. Use inline `# --` comments for paths through empty keys or keys containing dots or brackets.
+See [example-charts/value-annotations/values.yaml](./example-charts/value-annotations/values.yaml).
+
+For legacy named comments in strict mode, use `hosts[0]` for list items and dot-separated paths such as `hosts.[0].tls` for map keys. Use inline `# --` comments for paths through empty keys or keys containing dots or brackets.
 
 ### Pre-commit hook
 

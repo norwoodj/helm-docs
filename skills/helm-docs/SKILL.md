@@ -22,7 +22,7 @@ description: >
 
 ### Description comments and continuations
 
-Place `# --` directly above the key with no intervening blank line. The exact spacing matters (`#  --` and `#--` are ignored). Continue with `#` to join lines with a single space. Outside `# @raw` blocks, continuation lines starting with `##` are skipped; use `# ` for visible continuations and `# ##` for a literal `##`. Repeating `# --` warns and keeps only the last description group.
+Place `# --` directly above the key with no intervening blank line. The exact spacing matters (`#  --` and `#--` are ignored). Continue with `#` to join lines with a single space. Outside `# @raw` blocks, standalone `# @schema` lines and continuation lines starting with `##` are skipped; use `# ` for visible continuations and `# ##` for a literal `##`. Repeating `# --` warns and keeps only the last description group.
 
 ```yaml
 # -- Number of controller replicas.
@@ -30,7 +30,7 @@ Place `# --` directly above the key with no intervening blank line. The exact sp
 replicas: 2
 ```
 
-Inline `--` within a description is literal. Use `(type)` to override inference. Keys with no value otherwise render as `string` with default `` `nil` ``.
+Inline `--` within a description is literal. Use `(type)` to override inference. Keys with no value otherwise render as `string` with default `` `nil` `` (or `` `null` `` with `--null-default null`).
 
 ```yaml
 # -- (int) Override replica count. Leave empty when HPA manages scaling.
@@ -57,9 +57,9 @@ extraVolumes:
 Write metadata as `# @tag -- value`. Whitespace around the tag and `--` is flexible. Malformed tags trigger warnings and can leak into `Description` or be ignored when standalone. Only `@default` accepts an empty value.
 
 - Put `# @default -- <value>` after the description to override `Default`. Use `# @default --` for a blank cell where supported (through `v1.17.0-rc1` this triggers a warning). Markdown renders the override as written. The built-in HTML renderer parses backtick-wrapped defaults as JSON, so leave prose unquoted to avoid `null`.
-  - Use `--omit-parent-defaults` to omit generated JSON defaults for documented maps and lists when each direct child has its own row. Explicit `@default` overrides and `@notationType` values are preserved.
-  - Use `--null-default` or `HELM_DOCS_NULL_DEFAULT` to display generated YAML null and empty defaults in Markdown as `` `nil` `` (the default) or `` `null` ``. Explicit `@default` overrides are preserved.
-- `# @type -- <type>` sets the displayed `Type` column in Markdown and HTML tables without changing default-value formatting or prefixing `Description` with `(type)`. Precedence is `# -- (type)` > `# @type --` > `# @notationType --`.
+  - Use `--omit-parent-defaults` to omit generated JSON defaults for documented maps and lists when each direct child has its own visible row. Explicit `@default` overrides and `@notationType` values are preserved.
+  - Use `--null-default` or `HELM_DOCS_NULL_DEFAULT` (`nil` or `null`, default `nil`) to display generated YAML null and empty defaults in Markdown. Invalid values error, explicit `@default` overrides are preserved, and built-in HTML tables always render `null`.
+- `# @type -- <type>` sets the displayed `Type` column in Markdown and HTML tables without changing default-value formatting or putting a `(type)` prefix in the description comment. Precedence is `# -- (type)` > `# @type --` > `# @notationType --`.
 - `# @example -- <text>` adds a single-line example after a value description. The Example column appears when at least one displayed value has an example. Sectioned tables decide this per section, including **Other Values**.
 - `# @section -- <Section Name>`: Groups rows under `### <Section Name>` tables. Once any key uses `@section`, un-sectioned values move under `### Other Values`, which is always rendered after all named sections.
   - With `--inherit-sections`, children and list items inherit the nearest parent section unless they specify their own. Place just `# @section -- <Name>` above a map or list to group its children without adding a parent row.
@@ -91,7 +91,7 @@ replicas: 1
 
 ### Other tags (`@raw`, `@notationType`, `@ignored`)
 
-- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @type --`, `# @example --`, `# @section --`, `# @notationType --`, and `# @strict-skip-children` lines are still parsed as metadata tags.
+- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Inside `@raw`, `##` lines and `# @schema` stay literal, and helm-docs strips one leading `#` and optional space per line so `## text` renders as `# text`. Literal `# --` lines and malformed tag text also stay in the description without warnings, while valid `# @default --`, `# @type --`, `# @example --`, `# @section --`, `# @notationType --`, and `# @strict-skip-children` lines are still parsed as metadata tags.
 - `# @notationType -- <type>`: Recognized only in new-style `# --` comments. Overrides `Type` unless `(type)` or `# @type --` is specified. Formats scalar values (`int`, `float`, `bool`) directly and preserves YAML float literals (`1.0`, `.inf`) under `yaml` without leaking inline YAML comments. Pair with a matching HTML or custom renderer for multiline defaults.
 - Place `# @ignore` or `# @ignored` directly above a key to exclude that path and its subtree from generated documentation and strict validation. Values referenced through a visible YAML alias or merge can still appear under another path. Avoid writing `@ignore` in prose above a key you want documented because the parser scans the entire head comment.
   - Use `helm-docs --include-ignored-values -o README.internal.md` to include ignored subtrees in internal docs. With `-x`, strict validation also checks these values.
@@ -100,6 +100,7 @@ replicas: 1
 
 - By default, leaf nodes (scalars, `[]`, `{}`) appear in the values table without comments, while non-empty maps and lists appear only when documented.
 - Documenting a non-empty map or list adds an `object` or `list` row and stops automatic inclusion of leaf nodes beneath it. Describe each child you want listed.
+- YAML merge keys (`<<`) follow Helm precedence (local keys override merged keys; earlier anchors win in a merge list) for both the Values table and JSON defaults.
 
 Strict mode (`-x` / `--documentation-strict-mode`) accepts both `# -- Description` and `# path.to.key -- Description`.
 
@@ -107,7 +108,7 @@ Strict mode (`-x` / `--documentation-strict-mode`) accepts both `# -- Descriptio
 - For mapping keys, strict mode uses dot-joined paths such as `ports.[0].name`, while the Values table uses `ports[0].name`. Prefer a `# -- Description` comment directly above the key when both strict validation and table rendering are required.
 - With `-x --strict-skip-children`, a nonempty description on a map, list, or list item covers its descendants. Strict mode uses Values table paths only for list items themselves, as in `# ports[0] -- Public port`. A description on the first field covers only that field and its descendants.
 - Add `# @strict-skip-children` to a documented map, list, or list item comment block to apply the same subtree coverage to that value alone under `-x`, while keeping full strict checks on other documented parents. The parent still needs a nonempty description.
-- With `-x --inherit-sections`, a section-only `# @section -- <Name>` comment (without `# --`) on a non-empty map or list of maps satisfies strict mode for the container without emitting a parent row, while still checking every child key. Scalar lists and empty `{}` / `[]` still require descriptions.
+- With `-x --inherit-sections`, a section-only `# @section -- <Name>` comment (without `# --`) on a non-empty map or a list of non-empty maps satisfies strict mode for the container without emitting a parent row, while still checking every child key. Scalar lists, nested lists, and empty `{}` / `[]` still require descriptions.
 - With `-g`, only selected charts undergo strict validation. For each failure, helm-docs reports the chart path and undocumented keys, skips that chart, and returns a nonzero status after processing the others.
 - `-y` exempts exact paths and `-z` exempts regex matches. Clear both default lists with `-y= -z=`. An exact exemption excludes only the matching key. `-y a.b` matches both nested `a.b` and a literal top-level key `a.b`.
 
@@ -125,12 +126,12 @@ Minimal `README.md.gotmpl` that renders values and `@extra` sections:
 ```
 
 - Include shared helper files with `-t` on every invocation that uses them, including `-x -d` previews.
-- By default, `helm-docs` appends the built-in README to the available `-t` files if any file is missing. For a shared template with optional per-chart overrides, use `--skip-missing-templates -t ./shared.gotmpl -t README.md.gotmpl` to fall back only when all files are missing.
+- By default, `helm-docs` appends the built-in README to the available `-t` files if any file is missing. For a shared template with optional per-chart overrides, use `--skip-missing-templates -t ./shared.gotmpl -t README.md.gotmpl` to fall back only when all files are missing; a later `-t` file can override a `block` in an earlier file with `define`.
 - `--require-template-files` takes precedence over `--skip-missing-templates`. If any file is missing, helm-docs skips that chart, finishes the others, and exits nonzero. With no `-t`, each chart must have `README.md.gotmpl`.
 - Set both delimiters together using distinct, nonblank strings. With `--template-left-delimiter='[[' --template-right-delimiter=']]'`, use `[[ .Name ]]` in `-t` files. Built-in templates keep `{{` and `}}`.
 - If the resulting template has no body (empty or only `{{ define }}` blocks), helm-docs warns and renders empty output. Ordinary generation can overwrite a README with an empty file and exit `0`.
 
-See the `helm-docs` README for built-in templates, HTML column hooks, and template functions (`include`, `highlight`, `toHTML`, `IsDefaultGenerated`, Sprig).
+See the `helm-docs` README for built-in templates, HTML column hooks, template fields (`.Annotations`, `.HasConditionColumn`/`.Condition`, `.IsDefaultGenerated`, `.MultilineDefault`), and template functions (`include`, `highlight`, `toHTML`, `escapeMarkdownTableCell`, Sprig).
 
 ## CLI usage essentials
 
@@ -140,9 +141,9 @@ Run `helm-docs --help` for the installed version's flags and defaults. Configura
 
 ### Checking and versioning documentation
 
-- `--check` compares each chart's `README.md` or the file set by `-o`. Discovery skips charts missing the default `values.yaml`. Selecting one explicitly with `-g` fails.
+- `--check` compares each chart's `README.md` or the file set by `-o`. Automatic discovery skips charts missing the default `values.yaml`; selecting one with `-g` or specifying a missing file with `-f` fails.
 - `--diff` requires `--check`. Diff paths are relative to `-c`. It rejects outputs outside that root and refuses to emit a diff for a path shared by multiple selected charts.
-- `--chart-version` requires a valid semantic version and exactly one selected chart. It changes the badge and `.Version` in generated docs without editing `Chart.yaml`.
+- `--chart-version` requires a valid semantic version and exactly one selected chart. Automatic discovery skips charts missing the default `values.yaml`; selecting one with `-g` or specifying a missing file with `-f` fails. It changes the badge and `.Version` in generated docs without editing `Chart.yaml`.
 - `--skip-footer-version` keeps the project link and omits the version number. `--skip-version-footer` takes precedence in the default template and hides the entire footer.
 
 ### Paths and ordering
