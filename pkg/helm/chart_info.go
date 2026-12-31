@@ -473,6 +473,9 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		return nil, nil, err
 	}
 
+	if includeIgnored {
+		filterIgnoredValues(values, true)
+	}
 	legacySkips := bindLegacyStrictSkips(values, keyToDescriptions, locations, contents, includeIgnored)
 	for key, desc := range keyToDescriptions {
 		if shouldSkipChildren(desc, false) {
@@ -480,9 +483,7 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 			keyToDescriptions[key] = desc
 		}
 	}
-	if includeIgnored {
-		filterIgnoredValues(values, true)
-	} else {
+	if !includeIgnored {
 		removeIgnoredValues(values)
 	}
 	if err := CheckDocumentation(values, keyToDescriptions, lintingConfig); err != nil {

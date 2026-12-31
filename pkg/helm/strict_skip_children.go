@@ -27,7 +27,7 @@ type legacyStrictSkipBindings struct {
 
 func legacyBindingObjectPath(prefix, key string) string {
 	// Brackets distinguish sequence positions from literal mapping keys.
-	if strings.ContainsAny(key, ". []\"\\\t\n\r") {
+	if key == "" || strings.ContainsAny(key, ". []\"\\\t\n\r") {
 		key = strconv.Quote(key)
 	}
 	if prefix == "" {
