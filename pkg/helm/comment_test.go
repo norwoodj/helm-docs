@@ -272,6 +272,81 @@ func TestParseCommentEmptyDefault(t *testing.T) {
 	assert.Empty(t, buf.String())
 }
 
+func TestParseCommentStrictSkipChildren(t *testing.T) {
+	t.Run("inline description with tag and other metadata", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# -- Container liveness probe.",
+			"  #  @strict-skip-children  ",
+			"# @type -- object",
+			"# @default -- {}",
+			"# @section -- Probes",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Container liveness probe.", c.Description)
+		assert.Equal(t, "object", c.ValueType)
+		assert.Equal(t, "{}", c.Default)
+		assert.Equal(t, "Probes", c.Section)
+		assert.True(t, c.StrictSkipChildren)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("legacy named description with tag", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# livenessProbe -- Container liveness probe.",
+			"# @strict-skip-children",
+		})
+		assert.Equal(t, "livenessProbe", key)
+		assert.Equal(t, "Container liveness probe.", c.Description)
+		assert.True(t, c.StrictSkipChildren)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("malformed tag warns and does not enable skipping", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- Container liveness probe.",
+			"# @strict-skip-children -- true",
+		})
+		assert.False(t, c.StrictSkipChildren)
+		assert.Contains(t, buf.String(), "Malformed @strict-skip-children annotation")
+	})
+
+	t.Run("raw block parses valid tag and keeps malformed text without warning", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- Raw example.",
+			"# @raw",
+			"# @strict-skip-children -- literal text",
+			"# @strict-skip-children",
+		})
+		assert.True(t, c.StrictSkipChildren)
+		assert.Equal(t, "Raw example.\n@strict-skip-children -- literal text", c.Description)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("chart parsing ignores standalone tag line and preserves custom key prefix", func(t *testing.T) {
+		buf := captureWarnings(t)
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(`# -- Probe.
+# @strict-skip-children -- true
+probe: {path: /healthz}
+# @strict-skip-children-custom -- Custom key.
+"@strict-skip-children-custom": true
+`), 0o600))
+		viper.Set("values-file", "values.yaml")
+		t.Cleanup(viper.Reset)
+
+		info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+		require.NoError(t, err)
+		assert.NotContains(t, info.ChartValuesDescriptions, "@strict-skip-children")
+		assert.Equal(t, "Custom key.", info.ChartValuesDescriptions["@strict-skip-children-custom"].Description)
+		assert.Empty(t, buf.String())
+	})
+}
+
 func TestParseCommentTypeTag(t *testing.T) {
 	t.Run("standalone @type after inline description", func(t *testing.T) {
 		buf := captureWarnings(t)

@@ -90,7 +90,7 @@ replicas: 1
 
 ### Other tags (`@raw`, `@notationType`, `@ignored`)
 
-- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @type --`, `# @example --`, `# @section --`, and `# @notationType --` lines are still parsed as metadata tags.
+- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @type --`, `# @example --`, `# @section --`, `# @notationType --`, and `# @strict-skip-children` lines are still parsed as metadata tags.
 - `# @notationType -- <type>`: Recognized only in new-style `# --` comments. Overrides `Type` unless `(type)` or `# @type --` is specified. Formats scalar values (`int`, `float`, `bool`) directly and preserves YAML float literals (`1.0`, `.inf`) under `yaml` without leaking inline YAML comments. Pair with a matching HTML or custom renderer for multiline defaults.
 - Place `# @ignore` or `# @ignored` directly above a key to exclude that path and its subtree from generated documentation and strict validation. Values referenced through a visible YAML alias or merge can still appear under another path. Avoid writing `@ignore` in prose above a key you want documented because the parser scans the entire head comment.
   - Use `helm-docs --include-ignored-values -o README.internal.md` to include ignored subtrees in internal docs. With `-x`, strict validation also checks these values.
@@ -105,6 +105,7 @@ Strict mode (`-x` / `--documentation-strict-mode`) accepts both `# -- Descriptio
 - By default, `-x` checks every mapping key, including intermediate parent maps and mapping keys inside list items, even when a parent map has a comment. Strict mode skips YAML merge keys (`<<`) and checks each merged key once, at its definition or first visible use.
 - For mapping keys, strict mode uses dot-joined paths such as `ports.[0].name`, while the Values table uses `ports[0].name`. Prefer a `# -- Description` comment directly above the key when both strict validation and table rendering are required.
 - With `-x --strict-skip-children`, a nonempty description on a map, list, or list item covers its descendants. Strict mode uses Values table paths only for list items themselves, as in `# ports[0] -- Public port`. A description on the first field covers only that field and its descendants.
+- Add `# @strict-skip-children` to a documented map, list, or list item comment block to apply the same subtree coverage to that value alone under `-x`, while keeping full strict checks on other documented parents. The parent still needs a nonempty description.
 - With `-x --inherit-sections`, a section-only `# @section -- <Name>` comment (without `# --`) on a non-empty map or list of maps satisfies strict mode for the container without emitting a parent row, while still checking every child key. Scalar lists and empty `{}` / `[]` still require descriptions.
 - With `-g`, only selected charts undergo strict validation. For each failure, helm-docs reports the chart path and undocumented keys, skips that chart, and returns a nonzero status after processing the others.
 - `-y` exempts exact paths and `-z` exempts regex matches. Clear both default lists with `-y= -z=`. An exact exemption excludes only the matching key. `-y a.b` matches both nested `a.b` and a literal top-level key `a.b`.
@@ -163,12 +164,12 @@ With `-u`, set `-c` to include parent and subcharts and select the parent with `
 | Symptom | What to check |
 |---------|---------------|
 | Only the last description line appears | Look for repeated `# --` markers on continuations. |
-| Tag text appears in `Description` | Check stderr for malformed `@default`, `@type`, `@example`, `@section`, or `@notationType` syntax. |
+| Tag text appears in `Description` | Check stderr for malformed `@default`, `@type`, `@example`, `@section`, `@notationType`, or `@strict-skip-children` syntax. |
 | Value tags appear in an extra section | Check whether `@extra` precedes the tags. |
 | Missing `### <Title>` | Check `@extra` warnings and the `chart.extras` call in the template. |
 | Lost description or stray `@extra` text | Check blank lines and standalone blocks between keys. |
 | Leaf rows disappear | Check whether a parent gained a description. Document the desired leaves or remove the parent comment. |
-| `-x` reports a child of a documented parent | Document the child, exempt its path with `-y` or `-z`, or use `--strict-skip-children` for subtree coverage. |
+| `-x` reports a child of a documented parent | Document the child, exempt its path with `-y` or `-z`, add `# @strict-skip-children` to the parent comment, or use `--strict-skip-children` for chart-wide subtree coverage. |
 | Chart missing after a successful run | Check `-g` against `-c`, YAML parsing, and duplicate `@extra` titles. |
 | Empty README after a successful run | Check for templates containing only definitions. `--check` compares even empty output. |
 | `--check` exits `2` | Regenerate with the same flags except `--check` and `--diff`. |

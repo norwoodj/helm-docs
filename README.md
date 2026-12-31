@@ -718,6 +718,20 @@ The description must contain text. Empty comments, type declarations alone, and 
 still leave its children subject to checks.
 To give a child its own row in the Values table, add a `# -- Description` comment directly above the child key.
 
+**Unreleased** · To skip strict checks beneath a single documented map, list, or list item without enabling `--strict-skip-children` chart-wide, add `# @strict-skip-children` to its comment block:
+
+```yaml
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+```
+
+The annotated parent still needs a non-empty description, and other documented parents in the chart keep full strict checks under `-x`.
+For legacy named comments, use `hosts[0]` for list items and dot-separated paths such as `hosts.[0].tls` for map keys. Use inline `# --` comments for paths through empty keys or keys containing dots or brackets.
+
 ### Pre-commit hook
 
 To regenerate chart READMEs on commit, [install pre-commit](https://pre-commit.com/#install).

@@ -214,6 +214,11 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 			continue
 		}
 
+		if strictSkipChildrenRegex.MatchString(line) {
+			c.StrictSkipChildren = true
+			continue
+		}
+
 		if warn && !isRaw {
 			tagMatch := malformedValueTagRegex.FindStringSubmatch(line)
 			if len(tagMatch) == 0 {
@@ -221,6 +226,8 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 			}
 			if len(tagMatch) > 1 {
 				log.Warnf("Malformed @%s annotation line %q; expected '# @%s -- <value>'", tagMatch[1], strings.TrimSpace(line), tagMatch[1])
+			} else if malformedStrictSkipChildrenRegex.MatchString(line) {
+				log.Warnf("Malformed @strict-skip-children annotation line %q; expected '# @strict-skip-children'", strings.TrimSpace(line))
 			}
 		}
 

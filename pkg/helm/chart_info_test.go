@@ -1,6 +1,8 @@
 package helm_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +12,7 @@ import (
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"go.yaml.in/yaml/v3"
 )
@@ -129,6 +132,13 @@ func (suite *ChartParsingTestSuite) TestSkipChildrenWithoutStrictMode() {
 }
 
 func (suite *ChartParsingTestSuite) TestStrictSkipChildrenSharedValues() {
+	addTag := func(commented string) string {
+		first, rest, ok := strings.Cut(commented, "\n")
+		if !ok {
+			return commented
+		}
+		return first + "\n# @strict-skip-children\n" + rest
+	}
 	for _, tc := range []struct {
 		name         string
 		defaults     string
@@ -162,19 +172,31 @@ func (suite *ChartParsingTestSuite) TestStrictSkipChildrenSharedValues() {
 			missing:      "worker.service.port",
 		},
 	} {
-		for _, order := range []struct{ name, consumers string }{
-			{"api first", tc.api + tc.worker},
-			{"worker first", tc.worker + tc.api},
+		for _, mode := range []struct {
+			name string
+			flag bool
+		}{
+			{"flag", true},
+			{"tag", false},
 		} {
-			suite.Run(tc.name+"/"+order.name, func() {
-				dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.defaults+order.consumers)
-				_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
-					StrictMode:                     true,
-					SkipChildrenOfDocumentedValues: true,
-					AllowedMissingValuePaths:       tc.allowedPaths,
+			defaults, api := tc.defaults, tc.api
+			if !mode.flag {
+				defaults, api = addTag(defaults), addTag(api)
+			}
+			for _, order := range []struct{ name, consumers string }{
+				{"api first", api + tc.worker},
+				{"worker first", tc.worker + api},
+			} {
+				suite.Run(tc.name+"/"+mode.name+"/"+order.name, func() {
+					dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", defaults+order.consumers)
+					_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
+						StrictMode:                     true,
+						SkipChildrenOfDocumentedValues: mode.flag,
+						AllowedMissingValuePaths:       tc.allowedPaths,
+					})
+					suite.EqualError(err, "values without documentation: \n"+tc.missing)
 				})
-				suite.EqualError(err, "values without documentation: \n"+tc.missing)
-			})
+			}
 		}
 	}
 }
@@ -676,6 +698,594 @@ worker:
 	assert.NoError(t, err)
 	err = helm.CheckDocumentation(info.ChartValues, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
 	assert.EqualError(t, err, "values without documentation: \napi.server.port\napi.limits\napi.limits.cpu")
+}
+
+type strictTagCase struct {
+	name           string
+	values         string
+	includeIgnored bool
+	allowSection   bool
+	missing        string
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipChildrenTag() {
+	suite.checkStrictTags(false, []strictTagCase{
+		{
+			name: "tagged map skips children while other documented maps stay strict",
+			values: `
+# -- Gateway settings.
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  undocumentedKey: foo
+
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`,
+			missing: "gateway.undocumentedKey",
+		},
+		{
+			name: "tagged list skips children while untagged list stays strict",
+			values: `
+# -- Documented hosts list.
+# @strict-skip-children
+hosts:
+  - host: one
+    port: 80
+  - host: two
+
+# -- Other list without tag.
+otherHosts:
+  - host: three
+`,
+			missing: "otherHosts.[0].host",
+		},
+		{
+			name: "tagged inline list item skips only that item",
+			values: `
+# -- Host entries.
+hosts:
+  # -- Primary host.
+  # @strict-skip-children
+  - host: one
+    port: 80
+  # -- Secondary host.
+  - host: two
+`,
+			missing: "hosts.[1].host",
+		},
+		{
+			name: "tagged legacy map, list item, and strict path under list do not relax render paths",
+			values: `
+# livenessProbe -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+
+# -- Host entries.
+hosts:
+  # hosts[0] -- Primary host.
+  # @strict-skip-children
+  - host: one
+  - host: two
+
+# -- Nested groups.
+groups:
+  - - # -- Name a.
+      name: a
+      # groups[0][0].config -- Render path must not satisfy mapping key.
+      # @strict-skip-children
+      config: {id: 1}
+    - # -- Name b.
+      name: b
+      # groups.[0].[1].config -- Strict path covers mapping key descendants.
+      # @strict-skip-children
+      config: {id: 2}
+`,
+			missing: "hosts.[1].host\ngroups.[0].[0].config\ngroups.[0].[0].config.id",
+		},
+		{
+			name: "tag requires nonempty description across inline, @type, legacy, and section-only comments",
+			values: `
+# @strict-skip-children
+bare:
+  key: 1
+
+# --
+# @strict-skip-children
+blank:
+  key: 2
+
+# -- (object)
+# @strict-skip-children
+typedOnly:
+  key: 3
+
+# --
+# @type -- object
+# @strict-skip-children
+typeTagOnly:
+  key: 4
+
+# legacyBlank --
+# @strict-skip-children
+legacyBlank:
+  key: 5
+
+# @section -- Probes
+# @strict-skip-children
+sectionOnly:
+  key: 6
+`,
+			allowSection: true,
+			missing:      "bare\nbare.key\nblank\nblank.key\ntypedOnly\ntypedOnly.key\ntypeTagOnly\ntypeTagOnly.key\nlegacyBlank.key\nsectionOnly.key",
+		},
+		{
+			name: "tag interacts cleanly with @type and section-only parent containers",
+			values: `
+# @section -- Probes
+probes:
+  # -- Container liveness probe.
+  # @type -- object
+  # @strict-skip-children
+  livenessProbe:
+    httpGet:
+      path: /healthz
+  # -- Readiness probe.
+  readinessProbe:
+    httpGet:
+      path: /ready
+`,
+			allowSection: true,
+			missing:      "probes.readinessProbe.httpGet\nprobes.readinessProbe.httpGet.path",
+		},
+		{
+			name: "overridden legacy descriptions clear tag",
+			values: `
+# emptyOverride -- Liveness.
+# @strict-skip-children
+
+# emptyOverride --
+emptyOverride: {path: /ready}
+
+# descOverride -- Old.
+# @strict-skip-children
+
+# descOverride -- New.
+descOverride: {path: /live}
+`,
+			missing: "emptyOverride.path\ndescOverride.path",
+		},
+		{
+			name: "shared alias isolates tagged consumer from untagged consumer",
+			values: `
+# @ignore
+base: &base {undocumented: true}
+
+# exempt -- Exempt consumer.
+# @strict-skip-children
+exempt: *base
+
+# -- Untagged consumer.
+consumer: *base
+`,
+			missing: "consumer.undocumented",
+		},
+		{
+			name: "tagged parent with all other keys documented passes",
+			values: `
+# -- Gateway settings.
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`,
+		},
+	})
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipAmbiguousPaths() {
+	suite.checkStrictTags(false, []strictTagCase{
+		{
+			name: "dotted keys do not inherit legacy tags while inline tags still work on dotted keys",
+			values: `
+# gateway.probe.http -- HTTP probe.
+# @strict-skip-children
+
+# a.b.c -- Nested C.
+# @strict-skip-children
+
+# -- Gateway settings.
+gateway:
+  # gateway.probe -- Probe settings.
+  # @strict-skip-children
+  probe:
+    http: {path: /ready}
+  # -- Independent dotted sibling.
+  "probe.http": {undocumentedKey: foo}
+
+# -- Independent top-level dotted key.
+"gateway.probe": {undocumentedKey: bar}
+
+# -- Inline-tagged dotted key.
+# @strict-skip-children
+"inline.dotted": {path: /ok}
+
+# -- Dotted parent map.
+"a.b":
+  # -- Child C.
+  c: {missing: 1}
+
+# -- Nested hosts.
+my:
+  # -- Hosts.
+  hosts:
+    # my.hosts[0] -- Primary host.
+    # @strict-skip-children
+    - host: one
+
+# -- Dotted list parent.
+"my.hosts":
+  # -- Public host.
+  - host: two
+`,
+			missing: "gateway.probe.http.undocumentedKey\ngateway.probe.undocumentedKey\na.b.c.missing\nmy.hosts.[0].host",
+		},
+		{
+			name: "literal bracket keys do not inherit legacy tags from list paths",
+			values: `
+# bracketMap.[0].name -- Should not match literal key [0].
+# @strict-skip-children
+
+# -- Hosts.
+hosts:
+  # hosts[0] -- Primary host.
+  # @strict-skip-children
+  - host: one
+
+# -- Nested lists.
+nested:
+  -
+    # nested[0][0] -- Inner item.
+    # @strict-skip-children
+    - host: inner
+
+# -- Map with literal bracket key matching list item.
+"hosts[0]": {undocumentedKey: foo}
+
+# -- Map with literal bracket key holding a list.
+"nested[0]":
+  - host: leaked
+
+# -- Map containing a literal [0] key.
+bracketMap:
+  # -- Literal bracket key.
+  "[0]":
+    # -- Name.
+    name: {missing: 1}
+`,
+			missing: "hosts[0].undocumentedKey\nnested[0].[0].host\nbracketMap.[0].name.missing",
+		},
+		{
+			name: "empty keys do not inherit legacy tags from top-level paths",
+			values: `
+# probe -- Probe settings.
+# @strict-skip-children
+probe: {path: /live}
+
+# -- Hosts.
+hosts:
+  # hosts[0] -- Primary host.
+  # @strict-skip-children
+  - host: one
+
+# -- Default settings.
+"":
+  # -- Other probe.
+  probe: {missing: 1}
+  # -- Nested hosts.
+  hosts:
+    # -- Public host.
+    - host: missing
+`,
+			missing: ".probe.missing\n.hosts.[0].host",
+		},
+	})
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipIgnoredValues() {
+	suite.checkStrictTags(true, []strictTagCase{
+		{
+			name: "ignored map key and ignored parent subtree do not leak legacy tags",
+			values: `
+# @ignore
+# gateway.probe -- Ignored probe.
+# @strict-skip-children
+ignoredProbe: {path: /internal}
+
+# @ignore
+internal:
+  # gateway.health -- Internal health.
+  # @strict-skip-children
+  health: {path: /internal}
+
+# -- Gateway settings.
+gateway:
+  # -- Probe settings.
+  probe: {path: /ready}
+  # -- Health settings.
+  health: {path: /healthz}
+`,
+			missing: "gateway.probe.path\ngateway.health.path",
+		},
+		{
+			name: "ignored list items do not leak attached or detached legacy tags to shifted items",
+			values: `
+# detached[0] -- Internal host.
+# @strict-skip-children
+
+# -- Attached before ignore.
+attachedBefore:
+  # @ignore
+  # attachedBefore[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Attached after ignore.
+attachedAfter:
+  # attachedAfter[0] -- Internal host.
+  # @ignore
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Detached full-path.
+detached:
+  # @ignore
+  - host: internal
+  # -- Public host.
+  - host: public
+`,
+			missing: "attachedBefore.[0].host\nattachedAfter.[0].host\ndetached.[0].host",
+		},
+		{
+			name: "shifted surviving list items preserve detached legacy tags",
+			values: `
+# hosts[1] -- Primary.
+# @strict-skip-children
+
+# nested.[1].tls -- Public TLS.
+# @strict-skip-children
+
+# -- Hosts.
+hosts:
+  # @ignore
+  - host: internal
+  - host: primary
+  # -- Secondary.
+  - host: secondary
+
+# -- Nested hosts.
+nested:
+  # @ignore
+  - tls: {enabled: false}
+  # -- Public host.
+  - tls: {enabled: true}
+`,
+			missing: "hosts.[1].host",
+		},
+		{
+			name: "include-ignored-values honors tags on ignored list items and merged values",
+			values: `
+# service.probe -- Probe settings.
+# @strict-skip-children
+
+# untagged.probe -- Probe settings.
+
+# -- Hosts.
+hosts:
+  # @ignore
+  # hosts[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Service.
+service:
+  <<:
+    # @ignore
+    - probe: {path: /health}
+
+# -- Untagged service.
+untagged:
+  <<:
+    # @ignore
+    - probe: {path: /health}
+`,
+			includeIgnored: true,
+			missing:        "hosts.[1].host\nuntagged.probe.path",
+		},
+		{name: "hidden mapping in a shifted item cannot exempt its successor", values: `
+# h.[1].tls -- Private.
+# @strict-skip-children
+
+# h.[2].tls -- Public.
+
+# -- Hosts.
+h:
+  # @ignore
+  - {}
+  -
+    # @ignore
+    tls: {key: 0}
+  - tls: {missing: 1}
+`, missing: "h.[1].tls.missing"},
+		{name: "ignored anchor remains reachable from a merge", values: `
+# @ignore
+defaults: &defaults
+  # service.probe -- Internal.
+  # @strict-skip-children
+  probe: {path: /internal}
+# -- Service.
+service:
+  <<: *defaults
+  probe: {missing: 1}
+`, missing: "service.probe.missing"},
+	})
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipIgnoredMergeItems() {
+	const tag = "# service.probe -- Internal.\n    # @strict-skip-children\n    "
+	const inner = "# service.probe -- Internal.\n      # @strict-skip-children\n"
+	var cases []strictTagCase
+	for _, item := range []struct{ name, body, consumer string }{
+		{"comment after dash", tag + "- # internal\n      probe: {}", ""},
+		{"anchor", tag + "- &internal\n      other: 1", ""},
+		{"aliased flow map", tag + "- &internal {probe: {}}", "# consumer.probe -- Internal.\n\n# -- Consumer.\nconsumer: *internal\n"},
+		{"child comment", "-\n      " + inner + "      probe: {}", ""},
+		{"detached child comment", "-\n      other: 1\n      " + inner + "\n      probe: {}", ""},
+		{"trailing child comment", "-\n      probe: {}\n      " + inner, ""},
+	} {
+		values := "# -- Service.\nservice:\n  <<:\n    # @ignore\n    " + item.body + "\n    - probe: {missing: 1}\n" + item.consumer
+		cases = append(cases, strictTagCase{name: item.name, values: values, missing: "service.probe.missing"})
+	}
+	suite.checkStrictTags(true, cases)
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipQuotedText() {
+	const values = `# -- Snippet.
+snippet: "begin
+# probe -- Example.
+# @strict-skip-children
+end"
+probe: {missing: 1}
+`
+	suite.checkStrictTags(true, []strictTagCase{
+		{name: "filtered", values: values, missing: "probe.missing"},
+		{name: "include ignored", values: values, includeIgnored: true, missing: "probe.missing"},
+	})
+}
+
+func (suite *ChartParsingTestSuite) parseStrictValues(values string) helm.ChartDocumentationInfo {
+	info, err := helm.ParseArchivedChart("demo", map[string][]byte{
+		"demo/Chart.yaml":  []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+		"demo/values.yaml": []byte(values),
+	})
+	suite.Require().NoError(err)
+	return info
+}
+
+func (suite *ChartParsingTestSuite) checkStrictTags(roundTrip bool, cases []strictTagCase) {
+	suite.T().Cleanup(viper.Reset)
+	for _, tc := range cases {
+		suite.Run(tc.name, func() {
+			viper.Set("include-ignored-values", tc.includeIgnored)
+			info := suite.parseStrictValues(tc.values)
+			cfg := helm.ChartValuesDocumentationParsingConfig{StrictMode: true, AllowSectionOnlyContainers: tc.allowSection}
+			check := func(comments map[string]helm.ChartValueDescription) {
+				err := helm.CheckDocumentation(info.ChartValues, comments, cfg)
+				if tc.missing == "" {
+					suite.NoError(err)
+				} else {
+					suite.EqualError(err, "values without documentation: \n"+tc.missing)
+				}
+			}
+			check(info.ChartValuesDescriptions)
+			if roundTrip {
+				encoded, err := json.Marshal(info.ChartValuesDescriptions)
+				suite.Require().NoError(err)
+				var decoded map[string]helm.ChartValueDescription
+				suite.Require().NoError(json.Unmarshal(encoded, &decoded))
+				check(decoded)
+			}
+		})
+	}
+}
+
+func (suite *ChartParsingTestSuite) TestLegacyDescriptionsSurviveFiltering() {
+	const values = `# -- Hosts.
+hosts:
+  # @ignore
+  - {hidden: true}
+# hosts[0] -- Literal.
+"hosts[0]": public
+# items[0] -- Public.
+
+# -- Items.
+items:
+  # @ignore
+  - private
+  - public
+# @ignore
+internal:
+  # replicas -- Replica count.
+  count: 1
+replicas: 3
+`
+	for _, extra := range []string{"", "# probe -- Probe.\n# @strict-skip-children\nprobe: {missing: true}\n"} {
+		info := suite.parseStrictValues(values + extra)
+		comments := info.ChartValuesDescriptions
+		suite.Equal("Literal.", comments["hosts[0]"].Description)
+		suite.Equal("Public.", comments["items[0]"].Description)
+		suite.Equal("Replica count.", comments["replicas"].Description)
+		suite.NoError(helm.CheckDocumentation(info.ChartValues, comments, helm.ChartValuesDocumentationParsingConfig{StrictMode: true}))
+	}
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipShiftedSharedAliases() {
+	var values strings.Builder
+	values.WriteString("# probe -- Probe.\n# @strict-skip-children\nprobe: {ok: true}\na0: &a0 {x: 1}\n")
+	// Expanding the shifted item without prefix pruning visits over a billion paths.
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&values, "a%d: &a%d {l: *a%d, r: *a%d}\n", i, i, i-1, i-1)
+	}
+	values.WriteString("hosts:\n  # @ignore\n  - private\n  - *a30\n")
+	info := suite.parseStrictValues(values.String())
+	suite.True(info.ChartValuesDescriptions["probe"].StrictSkipChildren)
+	root := info.ChartValues.Content[0]
+	suite.Len(root.Content[len(root.Content)-1].Content, 1)
+}
+
+func TestCheckDocumentationManualStrictSkipChildren(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("probe: {path: /ready}\n"), &root))
+
+	comments := map[string]helm.ChartValueDescription{
+		"probe": {
+			Description:        "Probe.",
+			StrictSkipChildren: true,
+		},
+	}
+	cfg := helm.ChartValuesDocumentationParsingConfig{StrictMode: true}
+
+	require.NoError(t, helm.CheckDocumentation(&root, comments, cfg))
+
+	comments["probe"] = helm.ChartValueDescription{Description: "Probe."}
+	require.EqualError(t, helm.CheckDocumentation(&root, comments, cfg), "values without documentation: \nprobe.path")
+
+	require.NoError(t, yaml.Unmarshal([]byte("hosts:\n  - &shared {missing: true}\n  - *shared\n"), &root))
+	comments = map[string]helm.ChartValueDescription{
+		"hosts":    {Description: "Hosts."},
+		"hosts[0]": {Description: "First.", StrictSkipChildren: true},
+	}
+	require.EqualError(t, helm.CheckDocumentation(&root, comments, cfg), "values without documentation: \nhosts.[1].missing")
+	comments["hosts[1]"] = comments["hosts[0]"]
+	require.NoError(t, helm.CheckDocumentation(&root, comments, cfg))
 }
 
 func (suite *ChartParsingTestSuite) TestStrictModeAllowSectionOnlyContainers() {

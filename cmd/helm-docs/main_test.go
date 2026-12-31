@@ -230,6 +230,8 @@ func TestGenerationFailures(t *testing.T) {
 }
 
 func TestStrictModeChartSelection(t *testing.T) {
+	t.Setenv("HELM_DOCS_INCLUDE_IGNORED_VALUES", "")
+	t.Setenv("HELM_DOCS_INHERIT_SECTIONS", "")
 	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "")
 	t.Setenv("HELM_DOCS_DOCUMENTATION_STRICT_MODE", "")
 	root := t.TempDir()
@@ -334,6 +336,104 @@ gateway:
 	require.Contains(t, string(readme), "| gateway.enabled | bool | `true` | Enable the gateway. |")
 	require.Contains(t, string(readme), "| gateway.port | int | `8080` | Service port. |")
 	require.NotContains(t, string(readme), "| gateway |")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  undocumentedKey: foo
+# -- Container liveness probe.
+# @type -- object
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`), 0o644))
+	err = run("-x", "--inherit-sections", "-g", valid)
+	require.ErrorContains(t, err, "gateway.undocumentedKey")
+	require.NotContains(t, err.Error(), "livenessProbe")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+# -- Container liveness probe.
+# @type -- object
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`), 0o644))
+	require.NoError(t, run("-x", "--inherit-sections", "-g", valid))
+	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(readme), "| livenessProbe | object |")
+	require.Contains(t, string(readme), "Container liveness probe.")
+	require.NotContains(t, string(readme), "@strict-skip-children")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# -- Service.
+service:
+  <<:
+    # @ignore
+    # service.probe -- Internal probe.
+    # @strict-skip-children
+    - # internal
+      probe: {path: /internal}
+    - probe: {missing: 1}
+`), 0o644))
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nservice.probe.missing")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# service.probe -- Probe settings.
+# @strict-skip-children
+
+# -- Service.
+service:
+  <<:
+    # @ignore
+    - probe: {path: /health}
+`), 0o644))
+	require.NoError(t, run("-x", "-d", "--include-ignored-values", "-g", valid))
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# hosts[0] -- Internal host.
+# @strict-skip-children
+
+# -- Hosts.
+hosts:
+  # @ignore
+  - host: internal
+  # -- Public host.
+  - host: public
+`), 0o644))
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nhosts.[0].host")
+	require.NoError(t, run("-g", valid))
+	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(readme), "| hosts[0] | object | `{\"host\":\"public\"}` | Internal host. |")
+
+	const shifted = `# hosts[1] -- Primary.
+# @strict-skip-children
+
+# -- Hosts.
+hosts:
+  # @ignore
+  - host: internal
+  - host: primary
+  # -- Secondary.
+  - host: secondary
+`
+	render := func(values string) string {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(values), 0o644))
+		require.NoError(t, run("-g", valid))
+		output, err := os.ReadFile(filepath.Join(valid, "README.md"))
+		require.NoError(t, err)
+		return string(output)
+	}
+	plain := render(strings.Replace(shifted, "# @strict-skip-children\n", "", 1))
+	require.Equal(t, plain, render(shifted))
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nhosts.[1].host")
 }
 
 func TestChartVersion(t *testing.T) {
