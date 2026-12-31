@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Contribution label
+
+on:
+  # Fork checks have a read-only token. Use only GitHub API metadata here,
+  # without checking out code or downloading artifacts from the PR.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [Contribution Check]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  label:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/contribution-check.yml' &&
+      github.event.workflow_run.head_repository &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success')
+    concurrency: labels-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Sync needs-license-dco with the latest check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          label=needs-license-dco
+
+          # Editing the PR body starts a new check on the same commit.
+          latest=$(gh api -X GET "$repo/actions/workflows/contribution-check.yml/runs" \
+            -f event=pull_request -f "branch=$HEAD_BRANCH" -f "head_sha=$HEAD_SHA" |
+            jq -r '[.workflow_runs[] | select(.head_repository.id == (env.HEAD_REPO_ID | tonumber))]
+              | max_by(.run_number) | "\(.id)/\(.run_attempt)"')
+          [[ "$latest" == "$RUN_ID/$ATTEMPT" ]] || exit 0
+
+          result=$(gh api "$repo/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "License & DCO") | .steps[]? |
+              select(.name == "Enforce License & DCO") | .conclusion')
+
+          # GitHub omits pull_requests on fork runs. Require a single open match.
+          number=$(gh api -X GET "$repo/pulls" -f "head=$HEAD_OWNER:$HEAD_BRANCH" |
+            jq -r --arg label "$label" --arg result "$result" '
+              map(select(.head.repo.id == (env.HEAD_REPO_ID | tonumber) and
+              .head.ref == env.HEAD_BRANCH and .head.sha == env.HEAD_SHA)) |
+              select(length == 1) | .[0] |
+              select(any(.labels[]; .name == $label) != ($result == "failure")) | .number')
+          [[ -n "$number" ]] || exit 0
+          labels="$repo/issues/$number/labels"
+          if [[ "$result" == failure ]]; then
+            gh api --silent -X POST "$labels" -f "labels[]=$label"
+          elif [[ "$result" == success ]]; then
+            gh api --silent -X DELETE "$labels/$label"
+          fi

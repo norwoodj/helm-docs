@@ -14,8 +14,8 @@ permissions: {}
 jobs:
   labels:
     if: (github.event.issue.user.type || github.event.pull_request.user.type) != 'Bot'
-    # The file labeler writes the full label set. Serialize updates per item.
-    concurrency: labels-${{ github.event.issue.number || github.event.pull_request.number }}
+    # The file labeler writes the full label set. Share the PR lock with contribution-label.yml.
+    concurrency: labels-${{ github.event.pull_request.head.repo.id || 'issue' }}-${{ github.event.pull_request.head.ref || github.event.issue.number }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
