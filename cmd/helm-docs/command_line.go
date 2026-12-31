@@ -58,7 +58,7 @@ func newHelmDocsCommand(run func(cmd *cobra.Command, args []string) error) (*cob
 	command.PersistentFlags().Bool("ignore-non-descriptions", false, "ignore values without a comment, this values will not be included in the README")
 	command.PersistentFlags().Bool("include-ignored-values", false, "include values marked with @ignore or @ignored")
 	command.PersistentFlags().Bool("omit-parent-defaults", false, "omit generated defaults on documented maps and lists when all child entries are expanded into separate rows")
-	command.PersistentFlags().Bool("render-null-defaults", false, "render YAML null and empty defaults as null instead of nil")
+	command.PersistentFlags().String("null-default", "nil", "render YAML null and empty defaults as nil or null")
 	command.PersistentFlags().StringP("ignore-file", "i", ".helmdocsignore", "The filename to use as an ignore file to exclude chart directories")
 	command.PersistentFlags().StringP("log-level", "l", "info", logLevelUsage)
 	command.PersistentFlags().StringP("output-file", "o", "README.md", "markdown file path relative to each chart directory to which rendered documentation will be written")

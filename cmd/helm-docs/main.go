@@ -288,6 +288,11 @@ func helmDocs(cmd *cobra.Command, _ []string) error {
 	cmd.SilenceUsage = true
 	initializeCli()
 
+	nullDefault := viper.GetString("null-default")
+	if nullDefault != "nil" && nullDefault != "null" {
+		return fmt.Errorf("invalid --null-default value %q: expected nil or null", nullDefault)
+	}
+
 	chartSearchRoot := viper.GetString("chart-search-root")
 	dryRun := viper.GetBool("dry-run")
 	check := viper.GetBool("check")

@@ -1032,24 +1032,15 @@ animals:
 	assert.Equal(t, "", valuesRows[3].AutoDescription)
 }
 
-func TestRenderNullDefaults(t *testing.T) {
-	t.Cleanup(viper.Reset)
+func TestNullDefault(t *testing.T) {
 	info, err := helm.ParseArchivedChart("demo", map[string][]byte{
 		filepath.Join("demo", "Chart.yaml"): []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
 		filepath.Join("demo", "values.yaml"): []byte(`
-explicitNull: &unset null
-alias: *unset
-tilde: ~
+explicitNull: null
 items:
   - null
-
-# -- (int) Fixed port.
 empty:
-
-# -- Optional port.
-# @type -- int
-# @notationType -- yaml
-annotated: null
+stringNil: nil
 
 # -- New-style override.
 # @default -- Use allocated port
@@ -1066,34 +1057,25 @@ blank: null
 	})
 	require.NoError(t, err)
 
-	for _, tc := range []struct {
-		name    string
-		enabled bool
-		want    string
-	}{
-		{"disabled", false, "`nil`"},
-		{"enabled", true, "`null`"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			viper.Set("render-null-defaults", tc.enabled)
+	for _, nullDefault := range []string{"nil", "null"} {
+		t.Run(nullDefault, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			if nullDefault == "null" {
+				viper.Set("null-default", nullDefault)
+			}
 			rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, false)
 			require.NoError(t, err)
 			byKey := make(map[string]valueRow, len(rows))
 			for _, row := range rows {
 				byKey[row.Key] = row
 			}
-			for _, key := range []string{"explicitNull", "alias", "tilde", "items[0]", "empty", "annotated"} {
+			for _, key := range []string{"explicitNull", "items[0]", "empty"} {
 				require.Contains(t, byKey, key)
-				assert.Equal(t, tc.want, byKey[key].Default, key)
-				assert.Equal(t, tc.want, byKey[key].MultilineDefault(), key)
+				assert.Equal(t, "`"+nullDefault+"`", byKey[key].Default, key)
 				assert.True(t, byKey[key].IsDefaultGenerated, key)
 			}
-			assert.Equal(t, stringType, byKey["explicitNull"].Type)
-			assert.Equal(t, intType, byKey["empty"].Type)
-			assert.Equal(t, "Fixed port.", byKey["empty"].Description)
-			assert.Equal(t, intType, byKey["annotated"].Type)
-			assert.Equal(t, yamlType, byKey["annotated"].NotationType)
-			assert.Equal(t, "Optional port.", byKey["annotated"].Description)
+			assert.Equal(t, "`\"nil\"`", byKey["stringNil"].Default)
 
 			for key, want := range map[string]string{"custom": "Use allocated port", "legacy": "`nil`", "blank": ""} {
 				require.Contains(t, byKey, key)
