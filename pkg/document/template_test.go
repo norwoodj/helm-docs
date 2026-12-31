@@ -524,3 +524,23 @@ func TestStandaloneTypeTagTables(t *testing.T) {
 	assert.NotContains(t, htmlOut, "<pre lang=\"int/port\">")
 	assert.NotContains(t, htmlOut, "@type --")
 }
+
+func TestNullDefaultHTML(t *testing.T) {
+	root := t.TempDir()
+	info := helm.ChartDocumentationInfo{ChartDirectory: root}
+	tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
+	require.NoError(t, err)
+
+	for _, nullDefault := range []string{"nil", "null"} {
+		t.Run(nullDefault, func(t *testing.T) {
+			viper.Set("null-default", nullDefault)
+			t.Cleanup(viper.Reset)
+			rows, err := getSortedValuesTableRows(parseYamlValues("port: null"), nil)
+			require.NoError(t, err)
+
+			var out strings.Builder
+			require.NoError(t, tpl.ExecuteTemplate(&out, "chart.valuesTableHtml", chartTemplateData{Values: rows}))
+			assert.Contains(t, out.String(), "<pre lang=\"json\">\nnull\n</pre>")
+		})
+	}
+}

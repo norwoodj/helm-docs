@@ -347,8 +347,9 @@ controller:
 
 ### Nil values
 
-For a key with an empty (`nil`) default, specify its type in parentheses at the start of the description.
-Otherwise, helm-docs renders the type as `string` and the default as `` `nil` ``. Both comment styles accept an explicit type.
+**Unreleased** · Use `--null-default` (or `HELM_DOCS_NULL_DEFAULT`) to display generated YAML null and empty defaults in Markdown as `` `nil` `` (the default) or `` `null` ``.
+Explicit `@default` overrides are preserved.
+The type is `string` unless you specify it in parentheses at the start of the description or with `# @type --`. Both comment styles accept an explicit type.
 
 ```yaml
 controller:

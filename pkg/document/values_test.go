@@ -1032,6 +1032,60 @@ animals:
 	assert.Equal(t, "", valuesRows[3].AutoDescription)
 }
 
+func TestNullDefault(t *testing.T) {
+	info, err := helm.ParseArchivedChart("demo", map[string][]byte{
+		filepath.Join("demo", "Chart.yaml"): []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+		filepath.Join("demo", "values.yaml"): []byte(`
+explicitNull: null
+items:
+  - null
+empty:
+stringNil: nil
+
+# -- New-style override.
+# @default -- Use allocated port
+custom: null
+
+# legacy -- Legacy override.
+# @default -- ` + "`nil`" + `
+legacy:
+
+# -- Blank override.
+# @default --
+blank: null
+`),
+	})
+	require.NoError(t, err)
+
+	for _, nullDefault := range []string{"nil", "null"} {
+		t.Run(nullDefault, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			if nullDefault == "null" {
+				viper.Set("null-default", nullDefault)
+			}
+			rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, false)
+			require.NoError(t, err)
+			byKey := make(map[string]valueRow, len(rows))
+			for _, row := range rows {
+				byKey[row.Key] = row
+			}
+			for _, key := range []string{"explicitNull", "items[0]", "empty"} {
+				require.Contains(t, byKey, key)
+				assert.Equal(t, "`"+nullDefault+"`", byKey[key].Default, key)
+				assert.True(t, byKey[key].IsDefaultGenerated, key)
+			}
+			assert.Equal(t, "`\"nil\"`", byKey["stringNil"].Default)
+
+			for key, want := range map[string]string{"custom": "Use allocated port", "legacy": "`nil`", "blank": ""} {
+				require.Contains(t, byKey, key)
+				assert.Equal(t, want, byKey[key].MultilineDefault(), key)
+				assert.False(t, byKey[key].IsDefaultGenerated, key)
+			}
+		})
+	}
+}
+
 func TestNilValuesWithDefaults(t *testing.T) {
 	helmValues := parseYamlValues(`
 animals:

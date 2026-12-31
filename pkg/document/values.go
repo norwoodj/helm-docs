@@ -59,7 +59,7 @@ func (row valueRow) MarkdownExample() string {
 	return markdownTableEscaper.Replace(row.Example)
 }
 
-func parseNilValueType(key string, description helm.ChartValueDescription, autoDescription helm.ChartValueDescription, column int, lineNumber int) valueRow {
+func parseNilValueType(key string, description helm.ChartValueDescription, autoDescription helm.ChartValueDescription, column int, lineNumber int, nullDefault string) valueRow {
 	if len(description.Description) == 0 {
 		description.Description = autoDescription.Description
 	}
@@ -68,7 +68,7 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 	// only set description.Default if no fallback (autoDescription.Default) is available
 	isDefaultGenerated := !description.HasExplicitDefault() && !autoDescription.HasExplicitDefault()
 	if isDefaultGenerated {
-		description.Default = "`nil`"
+		description.Default = wrapInCodeSpan(nullDefault)
 	}
 
 	section := description.Section
@@ -167,10 +167,6 @@ func createValueRow(
 	column int,
 	lineNumber int,
 ) (valueRow, error) {
-	if value == nil {
-		return parseNilValueType(key, description, autoDescription, column, lineNumber), nil
-	}
-
 	defaultValue := description.Default
 	notationType := autoDescription.NotationType
 	defaultType := cmp.Or(description.PreferredValueType(autoDescription), notationType, getTypeName(value))
@@ -223,6 +219,7 @@ type valueRowOptions struct {
 	documentLeafNodes     bool
 	inheritSections       bool
 	omitParentDefaults    bool
+	nullDefault           string
 	ignoreNonDescriptions bool
 	section               string
 }
@@ -483,8 +480,8 @@ func createValueRowsFromFieldWithCoverage(
 
 		switch value.Tag {
 		case nullTag:
-			leafValueRow, err := createValueRow(prefix, nil, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
+			leafValueRow := parseNilValueType(prefix, description, autoDescription, key.Column, key.Line, cmp.Or(options.nullDefault, "nil"))
+			return []valueRow{leafValueRow}, isRowVisible(leafValueRow, options.ignoreNonDescriptions), nil
 		case strTag:
 			// extra check to see if the node is a string, but @notationType was declared
 			if autoDescription.NotationType != "" {

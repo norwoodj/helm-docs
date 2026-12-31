@@ -6,6 +6,7 @@
 - Add standalone `# @type -- <type>` metadata tag to set the displayed `Type` column without changing default-value formatting ([#468](https://github.com/norwoodj/helm-docs/issues/468)).
 - Allow section-only containers (`# @section -- <Name>`) on maps and lists of maps under strict mode when `--inherit-sections` is enabled ([#464](https://github.com/norwoodj/helm-docs/issues/464)).
 - Add `--omit-parent-defaults` to omit generated defaults for documented maps and lists when each direct child has its own row ([#463](https://github.com/norwoodj/helm-docs/issues/463)).
+- Add `--null-default` to display generated YAML null and empty defaults in Markdown as `nil` (the default) or `null` ([#465](https://github.com/norwoodj/helm-docs/issues/465)).
 
 ### Fixes
 

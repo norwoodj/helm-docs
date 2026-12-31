@@ -1048,6 +1048,63 @@ gateway:
 	})
 }
 
+func TestNullDefault(t *testing.T) {
+	root := t.TempDir()
+	depDir := filepath.Join(root, "charts", "cache")
+	require.NoError(t, os.MkdirAll(depDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte(`apiVersion: v2
+name: demo
+version: 0.1.0
+dependencies:
+  - name: cache
+    version: 0.1.0
+    repository: file://./charts/cache
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(`# -- (int) Fixed port.
+nodePort:
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(depDir, "Chart.yaml"), []byte("apiVersion: v2\nname: cache\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(depDir, "values.yaml"), []byte("# -- Optional address.\naddress: null\n"), 0o600))
+
+	readme := filepath.Join(root, "README.md")
+	for _, tc := range []struct {
+		name string
+		env  string
+		args []string
+		want string
+	}{
+		{name: "default", want: "nil"},
+		{name: "flag", args: []string{"--null-default=null"}, want: "null"},
+		{name: "environment", env: "null", want: "null"},
+		{name: "flag overrides environment", env: "null", args: []string{"--null-default=nil"}, want: "nil"},
+		{name: "invalid flag", args: []string{"--null-default=unknown"}},
+		{name: "invalid environment", env: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HELM_DOCS_NULL_DEFAULT", tc.env)
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			if err := os.Remove(readme); !os.IsNotExist(err) {
+				require.NoError(t, err)
+			}
+			cmd, err := newHelmDocsCommand(helmDocs)
+			require.NoError(t, err)
+			cmd.SetArgs(append([]string{"-c", root, "-g", root, "-u"}, tc.args...))
+			err = cmd.Execute()
+			if tc.want == "" {
+				require.EqualError(t, err, `invalid --null-default value "unknown": expected nil or null`)
+				return
+			}
+			require.NoError(t, err)
+			doc, err := os.ReadFile(readme)
+			require.NoError(t, err)
+			out := string(doc)
+			require.Contains(t, out, "| nodePort | int | `"+tc.want+"` | Fixed port. |")
+			require.Contains(t, out, "| cache.address | string | `"+tc.want+"` | Optional address. |")
+		})
+	}
+}
+
 func TestOmitParentDefaults(t *testing.T) {
 	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "")
 	t.Cleanup(viper.Reset)
