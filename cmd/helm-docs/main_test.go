@@ -804,3 +804,43 @@ func TestInvalidTemplateDelimiters(t *testing.T) {
 		require.ErrorContains(t, cmd.Execute(), "--template-left-delimiter and --template-right-delimiter")
 	}
 }
+
+func runReviewRegressionFixture(t *testing.T, values string, args ...string) (string, error) {
+	t.Helper()
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs(append([]string{"-c", root}, args...))
+	if err := cmd.Execute(); err != nil {
+		return "", err
+	}
+	doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+	require.NoError(t, err)
+	return string(doc), nil
+}
+
+func TestStrictSkipChildrenLegacyOwnership(t *testing.T) {
+	for _, tc := range []struct{ name, values, missing string }{
+		{"ignored_full_path", "# hosts[0] -- Internal host.\n# @strict-skip-children\n\n# -- Hosts.\nhosts:\n  # @ignore\n  - host: internal\n  # -- Public host.\n  - host: public\n", "hosts.[0].host"},
+		{"overridden_empty", "# probe -- Liveness.\n# @strict-skip-children\n\n# probe --\nprobe: {path: /ready}\n", "probe.path"},
+		{"overridden_tag_removed", "# probe -- Old description.\n# @strict-skip-children\n\n# probe -- New description.\nprobe: {path: /ready}\n", "probe.path"},
+		{"shifted_surviving_item", "# hosts[1] -- Public host.\n# @strict-skip-children\n\n# -- Hosts.\nhosts:\n  # @ignore\n  - host: internal\n  # -- Public host.\n  - host: public\n", ""},
+		{"ignored_comment_source", "# @ignore\n# gateway.probe -- Ignored probe.\n# @strict-skip-children\nignoredProbe: {path: /internal}\n# -- Gateway settings.\ngateway:\n  # -- Probe settings.\n  probe: {path: /ready}\n", "gateway.probe.path"},
+		{"alias_isolation", "# @ignore\nbase: &base {undocumented: true}\n# exempt -- Exempt.\n# @strict-skip-children\nexempt: *base\n# -- Independent.\nconsumer: *base\n", "consumer.undocumented"},
+		{"positive_control", "# probe -- Liveness.\n# @strict-skip-children\nprobe: {path: /ready}\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := runReviewRegressionFixture(t, tc.values, "-x")
+			if tc.missing != "" {
+				require.ErrorContains(t, err, "values without documentation: \n"+tc.missing)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, doc)
+		})
+	}
+}
