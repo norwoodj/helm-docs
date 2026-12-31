@@ -12,6 +12,10 @@
 - Show the Example column only in values sections that have an example in Markdown and HTML tables ([#466](https://github.com/norwoodj/helm-docs/issues/466)).
 - Like normal generation, `--check` and `--chart-version` now skip charts without the default `values.yaml` during automatic discovery. Explicitly selecting such a chart with `-g` or specifying a missing file with `-f` still causes an error ([#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891), [#437](https://github.com/norwoodj/helm-docs/pull/437)).
 
+### Docs
+
+- Document that `##` continuation lines are skipped outside `@raw` blocks in `README.md` and `skills/helm-docs/SKILL.md`, and add `1.17.0-rc1` upgrade notes to `CHANGELOG.md` ([#148](https://github.com/norwoodj/helm-docs/issues/148), [#427](https://github.com/norwoodj/helm-docs/pull/427), [#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891)).
+
 ## 1.17.0-rc2 (2026-12-30)
 
 Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc2) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0-rc2)
@@ -31,6 +35,13 @@ Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.1
 ## 1.17.0-rc1 (2026-12-20)
 
 Release: [`v1.17.0-rc1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc1) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.16.1...v1.17.0-rc1)
+
+### Upgrade notes
+
+- Continuation lines starting with `##` in value descriptions (outside `@raw` blocks) are ignored again. Charts that relied on `v1.10`–`v1.16.1` behavior to include `##` lines in generated descriptions will drop those lines on regeneration. To keep that text, change normal continuations to `# `, write `# ## Heading` for a literal `##` (such as a Markdown heading), or use `# @raw` for multi-line blocks (inside `@raw`, helm-docs strips one leading `#` and optional space per line, so `## text` renders as `# text`) ([#148](https://github.com/norwoodj/helm-docs/issues/148), [#427](https://github.com/norwoodj/helm-docs/pull/427), [#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891)).
+- Markdown values tables now escape `|` in keys, types, defaults, and descriptions ([#171](https://github.com/norwoodj/helm-docs/issues/171), [#118](https://github.com/norwoodj/helm-docs/issues/118)), and the Requirements table adds a `Condition` column when any dependency sets `condition` ([#174](https://github.com/norwoodj/helm-docs/issues/174)).
+- Strict mode (`-x`) now recognizes inline `# --` descriptions directly above keys ([#228](https://github.com/norwoodj/helm-docs/issues/228)) and exits nonzero when selected charts have undocumented keys ([#169](https://github.com/norwoodj/helm-docs/issues/169)). Documentation generation failures now also exit nonzero ([#349](https://github.com/norwoodj/helm-docs/issues/349)).
+- `--ignore-file` now resolves rules relative to the directory containing the selected ignore file; an ignore file in a subdirectory applies only to that subtree ([#206](https://github.com/norwoodj/helm-docs/issues/206)).
 
 ### Features
 
