@@ -1,6 +1,7 @@
 package helm_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"github.com/norwoodj/helm-docs/pkg/helm"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"go.yaml.in/yaml/v3"
 )
@@ -703,6 +705,7 @@ func (suite *ChartParsingTestSuite) TestStrictSkipChildrenTag() {
 		name           string
 		values         string
 		includeIgnored bool
+		allowSection   bool
 		missing        string
 	}{
 		{
@@ -754,7 +757,7 @@ hosts:
 			missing: "hosts.[1].host",
 		},
 		{
-			name: "tagged legacy map and list item",
+			name: "tagged legacy map, list item, and strict path under list do not relax render paths",
 			values: `
 # livenessProbe -- Container liveness probe.
 # @strict-skip-children
@@ -768,11 +771,24 @@ hosts:
   # @strict-skip-children
   - host: one
   - host: two
+
+# -- Nested groups.
+groups:
+  - - # -- Name a.
+      name: a
+      # groups[0][0].config -- Render path must not satisfy mapping key.
+      # @strict-skip-children
+      config: {id: 1}
+    - # -- Name b.
+      name: b
+      # groups.[0].[1].config -- Strict path covers mapping key descendants.
+      # @strict-skip-children
+      config: {id: 2}
 `,
-			missing: "hosts.[1].host",
+			missing: "hosts.[1].host\ngroups.[0].[0].config\ngroups.[0].[0].config.id",
 		},
 		{
-			name: "tag requires nonempty description",
+			name: "tag requires nonempty description across inline, @type, legacy, and section-only comments",
 			values: `
 # @strict-skip-children
 bare:
@@ -788,47 +804,107 @@ blank:
 typedOnly:
   key: 3
 
+# --
+# @type -- object
+# @strict-skip-children
+typeTagOnly:
+  key: 4
+
 # legacyBlank --
 # @strict-skip-children
 legacyBlank:
-  key: 4
+  key: 5
+
+# @section -- Probes
+# @strict-skip-children
+sectionOnly:
+  key: 6
 `,
-			missing: "bare\nbare.key\nblank\nblank.key\ntypedOnly\ntypedOnly.key\nlegacyBlank.key",
+			allowSection: true,
+			missing:      "bare\nbare.key\nblank\nblank.key\ntypedOnly\ntypedOnly.key\ntypeTagOnly\ntypeTagOnly.key\nlegacyBlank.key\nsectionOnly.key",
 		},
 		{
-			name: "dotted key does not inherit legacy tag from nested key",
+			name: "tag interacts cleanly with @type and section-only parent containers",
 			values: `
+# @section -- Probes
+probes:
+  # -- Container liveness probe.
+  # @type -- object
+  # @strict-skip-children
+  livenessProbe:
+    httpGet:
+      path: /healthz
+  # -- Readiness probe.
+  readinessProbe:
+    httpGet:
+      path: /ready
+`,
+			allowSection: true,
+			missing:      "probes.readinessProbe.httpGet\nprobes.readinessProbe.httpGet.path",
+		},
+		{
+			name: "overridden legacy descriptions clear tag",
+			values: `
+# emptyOverride -- Liveness.
+# @strict-skip-children
+
+# emptyOverride --
+emptyOverride: {path: /ready}
+
+# descOverride -- Old.
+# @strict-skip-children
+
+# descOverride -- New.
+descOverride: {path: /live}
+`,
+			missing: "emptyOverride.path\ndescOverride.path",
+		},
+		{
+			name: "shared alias isolates tagged consumer from untagged consumer",
+			values: `
+# @ignore
+base: &base {undocumented: true}
+
+# exempt -- Exempt consumer.
+# @strict-skip-children
+exempt: *base
+
+# -- Untagged consumer.
+consumer: *base
+`,
+			missing: "consumer.undocumented",
+		},
+		{
+			name: "dotted keys do not inherit legacy tags while inline tags still work on dotted keys",
+			values: `
+# gateway.probe.http -- HTTP probe.
+# @strict-skip-children
+
+# a.b.c -- Nested C.
+# @strict-skip-children
+
 # -- Gateway settings.
 gateway:
   # gateway.probe -- Probe settings.
   # @strict-skip-children
-  probe: {path: /ready}
-
-# -- Independent settings.
-"gateway.probe": {undocumentedKey: foo}
-`,
-			missing: "gateway.probe.undocumentedKey",
-		},
-		{
-			name: "nested dotted key does not inherit legacy tag from ancestor or sibling",
-			values: `
-# gateway.probe.http -- HTTP probe settings.
-# @strict-skip-children
-
-# -- Gateway settings.
-gateway:
-  # -- Probe settings.
   probe:
     http: {path: /ready}
-  # -- Independent settings.
+  # -- Independent dotted sibling.
   "probe.http": {undocumentedKey: foo}
-`,
-			missing: "gateway.probe.http.undocumentedKey",
-		},
-		{
-			name: "dotted list parent does not inherit legacy tag from nested list",
-			values: `
-# -- Nested settings.
+
+# -- Independent top-level dotted key.
+"gateway.probe": {undocumentedKey: bar}
+
+# -- Inline-tagged dotted key.
+# @strict-skip-children
+"inline.dotted": {path: /ok}
+
+# -- Dotted parent map.
+"a.b":
+  # -- Child C.
+  c: {missing: 1}
+
+# -- Nested hosts.
 my:
   # -- Hosts.
   hosts:
@@ -836,84 +912,228 @@ my:
     # @strict-skip-children
     - host: one
 
-# -- Dotted hosts.
+# -- Dotted list parent.
 "my.hosts":
   # -- Public host.
   - host: two
 `,
-			missing: "my.hosts.[0].host",
+			missing: "gateway.probe.http.undocumentedKey\ngateway.probe.undocumentedKey\na.b.c.missing\nmy.hosts.[0].host",
 		},
 		{
-			name: "ignored map key does not leak legacy tag to another key",
+			name: "literal bracket keys do not inherit legacy tags from list paths",
 			values: `
-# @ignore
-# gateway.probe -- Ignored probe.
+# bracketMap.[0].name -- Should not match literal key [0].
 # @strict-skip-children
-ignoredProbe: {path: /internal}
 
-# -- Gateway settings.
-gateway:
-  # -- Probe settings.
-  probe: {path: /ready}
-`,
-			missing: "gateway.probe.path",
-		},
-		{
-			name: "ignored list item does not leak legacy tag to shifted item",
-			values: `
-# -- Hosts.
-hosts:
-  # @ignore
-  # hosts[0] -- Internal host.
-  # @strict-skip-children
-  - host: internal
-  # -- Public host.
-  - host: public
-`,
-			missing: "hosts.[0].host",
-		},
-		{
-			name: "ignored list item with tag before ignore does not leak to shifted item",
-			values: `
-# -- Hosts.
-hosts:
-  # hosts[0] -- Internal host.
-  # @ignore
-  # @strict-skip-children
-  - host: internal
-  # -- Public host.
-  - host: public
-`,
-			missing: "hosts.[0].host",
-		},
-		{
-			name: "ignored list item honors tag only on itself when include-ignored-values is enabled",
-			values: `
-# -- Hosts.
-hosts:
-  # @ignore
-  # hosts[0] -- Internal host.
-  # @strict-skip-children
-  - host: internal
-  # -- Public host.
-  - host: public
-`,
-			includeIgnored: true,
-			missing:        "hosts.[1].host",
-		},
-		{
-			name: "map key named like list index does not inherit list item tag",
-			values: `
 # -- Hosts.
 hosts:
   # hosts[0] -- Primary host.
   # @strict-skip-children
   - host: one
 
-# -- Independent map.
+# -- Nested lists.
+nested:
+  -
+    # nested[0][0] -- Inner item.
+    # @strict-skip-children
+    - host: inner
+
+# -- Map with literal bracket key matching list item.
 "hosts[0]": {undocumentedKey: foo}
+
+# -- Map with literal bracket key holding a list.
+"nested[0]":
+  - host: leaked
+
+# -- Map containing a literal [0] key.
+bracketMap:
+  # -- Literal bracket key.
+  "[0]":
+    # -- Name.
+    name: {missing: 1}
 `,
-			missing: "hosts[0].undocumentedKey",
+			missing: "hosts[0].undocumentedKey\nnested[0].[0].host\nbracketMap.[0].name.missing",
+		},
+		{
+			name: "empty keys do not inherit legacy tags from top-level paths",
+			values: `
+# probe -- Probe settings.
+# @strict-skip-children
+probe: {path: /live}
+
+# -- Hosts.
+hosts:
+  # hosts[0] -- Primary host.
+  # @strict-skip-children
+  - host: one
+
+# -- Default settings.
+"":
+  # -- Other probe.
+  probe: {missing: 1}
+  # -- Nested hosts.
+  hosts:
+    # -- Public host.
+    - host: missing
+`,
+			missing: ".probe.missing\n.hosts.[0].host",
+		},
+		{
+			name: "ignored map key and ignored parent subtree do not leak legacy tags",
+			values: `
+# @ignore
+# gateway.probe -- Ignored probe.
+# @strict-skip-children
+ignoredProbe: {path: /internal}
+
+# @ignore
+internal:
+  # gateway.health -- Internal health.
+  # @strict-skip-children
+  health: {path: /internal}
+
+# -- Gateway settings.
+gateway:
+  # -- Probe settings.
+  probe: {path: /ready}
+  # -- Health settings.
+  health: {path: /healthz}
+`,
+			missing: "gateway.probe.path\ngateway.health.path",
+		},
+		{
+			name: "ignored merge sequence items with comments, anchors, or child comments do not leak legacy tags",
+			values: `
+# -- Service with comment after dash.
+serviceComment:
+  <<:
+    # @ignore
+    # serviceComment.probe -- Internal probe.
+    # @strict-skip-children
+    - # internal
+      probe: {path: /internal}
+    - # -- Public probe.
+      probe: {missing: 1}
+
+# -- Service with anchor on dash.
+serviceAnchor:
+  <<:
+    # @ignore
+    # serviceAnchor.probe -- Internal probe.
+    # @strict-skip-children
+    - &internal
+      other: 1
+    - probe: {missing: 1}
+
+# -- Service with flow map on anchored dash.
+serviceAnchorFlow:
+  <<:
+    # @ignore
+    # serviceAnchorFlow.probe -- Internal probe.
+    # @strict-skip-children
+    - &internalFlow {probe: {path: /internal}}
+    - probe: {missing: 1}
+
+# -- Service with child legacy comment inside ignored merge item.
+serviceChild:
+  <<:
+    # @ignore
+    -
+      # serviceChild.probe -- Internal probe.
+      # @strict-skip-children
+      probe: {path: /internal}
+    - probe: {missing: 1}
+`,
+			missing: "serviceComment.probe.missing\nserviceAnchor.probe\nserviceAnchor.probe.missing\nserviceAnchorFlow.probe\nserviceAnchorFlow.probe.missing\nserviceChild.probe\nserviceChild.probe.missing",
+		},
+		{
+			name: "ignored list items do not leak attached or detached legacy tags to shifted items",
+			values: `
+# detached[0] -- Internal host.
+# @strict-skip-children
+
+# -- Attached before ignore.
+attachedBefore:
+  # @ignore
+  # attachedBefore[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Attached after ignore.
+attachedAfter:
+  # attachedAfter[0] -- Internal host.
+  # @ignore
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Detached full-path.
+detached:
+  # @ignore
+  - host: internal
+  # -- Public host.
+  - host: public
+`,
+			missing: "attachedBefore.[0].host\nattachedAfter.[0].host\ndetached.[0].host",
+		},
+		{
+			name: "shifted surviving list items preserve detached legacy tags",
+			values: `
+# hosts[1] -- Public host.
+# @strict-skip-children
+
+# nested.[1].tls -- Public TLS.
+# @strict-skip-children
+
+# -- Hosts.
+hosts:
+  # @ignore
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Nested hosts.
+nested:
+  # @ignore
+  - tls: {enabled: false}
+  # -- Public host.
+  - tls: {enabled: true}
+`,
+		},
+		{
+			name: "include-ignored-values honors tags on ignored list items and merged values",
+			values: `
+# service.probe -- Probe settings.
+# @strict-skip-children
+
+# untagged.probe -- Probe settings.
+
+# -- Hosts.
+hosts:
+  # @ignore
+  # hosts[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+
+# -- Service.
+service:
+  <<:
+    # @ignore
+    - probe: {path: /health}
+
+# -- Untagged service.
+untagged:
+  <<:
+    # @ignore
+    - probe: {path: /health}
+`,
+			includeIgnored: true,
+			missing:        "hosts.[1].host\nuntagged.probe.path",
 		},
 		{
 			name: "tagged parent with all other keys documented passes",
@@ -934,17 +1154,57 @@ livenessProbe:
 	} {
 		suite.Run(tc.name, func() {
 			viper.Set("include-ignored-values", tc.includeIgnored)
-			dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.values)
-			_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
-				StrictMode: true,
+			info, err := helm.ParseArchivedChart("demo", map[string][]byte{
+				filepath.Join("demo", "Chart.yaml"):  []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+				filepath.Join("demo", "values.yaml"): []byte(tc.values),
 			})
-			if tc.missing == "" {
-				suite.NoError(err)
-			} else {
-				suite.EqualError(err, "values without documentation: \n"+tc.missing)
+			suite.Require().NoError(err)
+
+			cfg := helm.ChartValuesDocumentationParsingConfig{
+				StrictMode:                 true,
+				AllowSectionOnlyContainers: tc.allowSection,
+			}
+
+			// Verify both direct CheckDocumentation and JSON-round-tripped descriptions.
+			rawJSON, err := json.Marshal(info.ChartValuesDescriptions)
+			suite.Require().NoError(err)
+			var roundTripped map[string]helm.ChartValueDescription
+			suite.Require().NoError(json.Unmarshal(rawJSON, &roundTripped))
+
+			for _, check := range []struct {
+				label    string
+				comments map[string]helm.ChartValueDescription
+			}{
+				{"direct", info.ChartValuesDescriptions},
+				{"json_roundtrip", roundTripped},
+			} {
+				err := helm.CheckDocumentation(info.ChartValues, check.comments, cfg)
+				if tc.missing == "" {
+					suite.NoError(err, check.label)
+				} else {
+					suite.EqualError(err, "values without documentation: \n"+tc.missing, check.label)
+				}
 			}
 		})
 	}
+}
+
+func TestCheckDocumentationManualStrictSkipChildren(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("probe: {path: /ready}\n"), &root))
+
+	comments := map[string]helm.ChartValueDescription{
+		"probe": {
+			Description:        "Probe.",
+			StrictSkipChildren: true,
+		},
+	}
+	cfg := helm.ChartValuesDocumentationParsingConfig{StrictMode: true}
+
+	require.NoError(t, helm.CheckDocumentation(&root, comments, cfg))
+
+	comments["probe"] = helm.ChartValueDescription{Description: "Probe."}
+	require.EqualError(t, helm.CheckDocumentation(&root, comments, cfg), "values without documentation: \nprobe.path")
 }
 
 func (suite *ChartParsingTestSuite) TestStrictModeAllowSectionOnlyContainers() {

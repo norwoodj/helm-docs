@@ -85,7 +85,6 @@ type ChartValueDescription struct {
 	NotationType       string
 	HasDefault         bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
 	StrictSkipChildren bool
-	legacyStrictSkips  *legacyStrictSkipBindings
 }
 
 // PreferredValueType resolves explicit types across comment styles.
@@ -216,9 +215,8 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 		active:                     make(map[*yaml.Node]bool),
 		skipChildren:               config.SkipChildrenOfDocumentedValues,
 		allowSectionOnlyContainers: config.AllowSectionOnlyContainers,
-		legacySkips:                legacyBindingsForDocumentation(rootNode, comments),
 	}
-	checker.checkNode(rootNode.Content[0], nil, "", "")
+	checker.checkNode(rootNode.Content[0], nil, "", false, false)
 	valuesWithoutDocs := checker.missing
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
 	for _, valueWithoutDoc := range valuesWithoutDocs {
@@ -245,13 +243,6 @@ func hasNonEmptyDescription(desc ChartValueDescription) bool {
 
 func shouldSkipChildren(desc ChartValueDescription, globalSkip bool) bool {
 	return hasNonEmptyDescription(desc) && (globalSkip || desc.StrictSkipChildren)
-}
-
-func formatNextStrictListPath(prefix string, index int) string {
-	if prefix == "" {
-		return fmt.Sprintf("[%d]", index)
-	}
-	return fmt.Sprintf("%s.[%d]", prefix, index)
 }
 
 // Anchors precede their aliases. Walking winning entries in YAML order checks each
@@ -303,12 +294,11 @@ type documentationChecker struct {
 	missing                    []string
 	skipChildren               bool
 	allowSectionOnlyContainers bool
-	legacySkips                legacyStrictSkipBindings
 }
 
 // checkNode returns false when a skipped subtree may need checking through
 // another alias or merge. A named description only covers its own path.
-func (c *documentationChecker) checkNode(node *yaml.Node, path []string, quotedPath, renderPath string) bool {
+func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderPath string, strictAmbiguous, renderAmbiguous bool) bool {
 	if c.completed[node] || c.active[node] {
 		return true
 	}
@@ -317,12 +307,12 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, quotedP
 	switch node.Kind {
 	case yaml.MappingNode:
 		for _, entry := range MappingEntries(node) {
-			if !c.checkEntry(entry, path, quotedPath, renderPath) {
+			if !c.checkEntry(entry, path, renderPath, strictAmbiguous, renderAmbiguous) {
 				complete = false
 			}
 		}
 	case yaml.AliasNode:
-		complete = c.checkNode(node.Alias, path, quotedPath, renderPath)
+		complete = c.checkNode(node.Alias, path, renderPath, strictAmbiguous, renderAmbiguous)
 	case yaml.SequenceNode:
 		for i, child := range node.Content {
 			if c.skipChildren || strings.Contains(child.HeadComment, "@strict-skip-children") {
@@ -331,17 +321,15 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, quotedP
 				}
 			}
 			childRenderPath := FormatNextListKeyPrefix(renderPath, i)
-			originalIndex, ok := c.legacySkips.listIndices[child]
-			if !ok {
-				originalIndex = i
-			}
-			childQuotedPath := FormatNextListKeyPrefix(quotedPath, originalIndex)
-			if (c.skipChildren && hasNonEmptyDescription(c.comments[childRenderPath])) || c.hasBoundLegacySkip(child, childQuotedPath) {
-				complete = false
-				continue
+			if desc, ok := c.comments[childRenderPath]; ok {
+				if (c.skipChildren && hasNonEmptyDescription(desc)) ||
+					(!renderAmbiguous && shouldSkipChildren(desc, false)) {
+					complete = false
+					continue
+				}
 			}
 			childStrictPath := childPath(path, fmt.Sprintf("[%d]", i))
-			if !c.checkNode(child, childStrictPath, childQuotedPath, childRenderPath) {
+			if !c.checkNode(child, childStrictPath, childRenderPath, strictAmbiguous, renderAmbiguous) {
 				complete = false
 			}
 		}
@@ -353,18 +341,18 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, quotedP
 	return complete
 }
 
-func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string, parentQuotedPath, parentRenderPath string) bool {
+func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string, parentRenderPath string, parentStrictAmbiguous, parentRenderAmbiguous bool) bool {
 	if c.checked[entry.Key] && c.completed[entry.Value] {
 		return true
 	}
 	path := childPath(parentPath, entry.Key.Value)
 	pathString := strings.Join(path, ".")
-	quotedPath := legacyBindingObjectPath(parentQuotedPath, entry.Key.Value)
-	renderPath := FormatNextObjectKeyPrefix(parentRenderPath, entry.Key.Value)
+	strictAmbiguous := parentStrictAmbiguous || !isUnambiguousStrictKey(entry.Key.Value)
+	renderAmbiguous := parentRenderAmbiguous || !isUnambiguousRenderKey(entry.Key.Value)
 
 	legacyStrict, hasLegacyStrict := c.comments[pathString]
 	legacySkip := (c.skipChildren && hasNonEmptyDescription(legacyStrict)) ||
-		c.hasBoundLegacySkip(entry.Key, quotedPath)
+		(!strictAmbiguous && shouldSkipChildren(legacyStrict, false))
 	var nodeDesc ChartValueDescription
 	hasNodeDesc := false
 	if !hasLegacyStrict || !legacySkip {
@@ -377,14 +365,15 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 		hasSectionOnlyContainer := c.allowSectionOnlyContainers && !hasLegacyStrict && !hasNodeDesc &&
 			ParseStandaloneSection(entry.Key) != "" && isSectionOnlyContainerValue(entry.Value)
 		// An empty legacy comment still satisfies the key itself.
-		if !hasLegacyStrict && !hasNodeDesc && !legacySkip && !hasSectionOnlyContainer {
+		if !hasLegacyStrict && !hasNodeDesc && !hasSectionOnlyContainer {
 			c.missing = append(c.missing, pathString)
 		}
 	}
 	if legacySkip || shouldSkipChildren(nodeDesc, c.skipChildren) {
 		return false
 	}
-	return c.checkNode(entry.Value, path, quotedPath, renderPath)
+	childRenderPath := FormatNextObjectKeyPrefix(parentRenderPath, entry.Key.Value)
+	return c.checkNode(entry.Value, path, childRenderPath, strictAmbiguous, renderAmbiguous)
 }
 
 func childPath(parent []string, name string) []string {
@@ -400,13 +389,13 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 	currentExtraLine := 0
 	extraLines := make([]string, 0)
 	keyToDescriptions := make(map[string]ChartValueDescription)
-	locations := make(map[string]legacyCommentLocation)
-	commentStartLine := 0
+	parsedComments := make([]parsedLegacyComment, 0)
 	scanner := bufio.NewScanner(bytes.NewReader(contents))
 	// A single-line file without a trailing newline needs one extra byte to detect EOF.
 	scanner.Buffer(nil, len(contents)+1)
 	foundValuesComment := false
 	includeIgnored := viper.GetBool("include-ignored-values")
+	commentBlockIgnored := false
 	inValueComment := false
 	inRaw := false
 	commentLines := make([]string, 0)
@@ -420,6 +409,7 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		// Lines inside | or > are part of the value. An indented "# @extra" there
 		// is script text, not a documentation comment.
 		if blockScalar.feed(currentLine) {
+			commentBlockIgnored = false
 			inValueComment = false
 			inRaw = false
 			continue
@@ -432,6 +422,9 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 			currentExtra = match[1]
 			currentExtraLine = currentLineIdx + 1
 			extraLines = make([]string, 0)
+			if !foundValuesComment {
+				commentBlockIgnored = false
+			}
 			inValueComment = false
 			inRaw = false
 			continue
@@ -464,8 +457,13 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		// If we've not yet found a values comment with a key name, try and find one on each line
 		if !foundValuesComment {
 			if !commentContinuationRegex.MatchString(currentLine) {
+				commentBlockIgnored = false
 				inValueComment = false
 				inRaw = false
+				continue
+			}
+			if !inRaw && ignoreAnnotationRegex.MatchString(currentLine) {
+				commentBlockIgnored = true
 				continue
 			}
 			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
@@ -483,7 +481,6 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 				continue
 			}
 			foundValuesComment = true
-			commentStartLine = currentLineIdx
 			inValueComment = true
 			commentLines = append(commentLines, currentLine)
 			continue
@@ -501,23 +498,26 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		commentContinuationMatch := commentContinuationRegex.FindStringSubmatch(currentLine)
 
 		if len(defaultCommentMatch) > 1 || len(sectionCommentMatch) > 1 || len(commentContinuationMatch) > 1 {
+			if !inRaw && ignoreAnnotationRegex.MatchString(currentLine) {
+				commentBlockIgnored = true
+			}
 			commentLines = append(commentLines, currentLine)
 			continue
 		}
 
 		// If we haven't continued by this point, we didn't match any of the comment formats we want, so we need to add
 		// the in progress value to the map, and reset to looking for a new key
-		if includeIgnored {
-			commentLines = stripIgnoreAnnotations(commentLines)
-		}
-		key, description := ParseComment(commentLines)
-		if key != "" {
-			keyToDescriptions[key] = description
-			locations[key] = legacyCommentLocation{start: commentStartLine, end: currentLineIdx}
+		if includeIgnored || !commentBlockIgnored {
+			parsedComments = append(parsedComments, parsedLegacyComment{
+				lines:      commentLines,
+				endLine:    currentLineIdx,
+				isDetached: strings.TrimSpace(currentLine) == "",
+			})
 		}
 
 		commentLines = make([]string, 0)
 		foundValuesComment = false
+		commentBlockIgnored = false
 		inValueComment = false
 		inRaw = false
 	}
@@ -532,17 +532,42 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 
 	if includeIgnored {
 		filterIgnoredValues(values, true)
-	}
-	legacySkips := bindLegacyStrictSkips(values, keyToDescriptions, locations, contents, includeIgnored)
-	for key, desc := range keyToDescriptions {
-		if shouldSkipChildren(desc, false) {
-			desc.legacyStrictSkips = &legacySkips
-			keyToDescriptions[key] = desc
+		for _, c := range parsedComments {
+			lines := stripIgnoreAnnotations(c.lines)
+			key, description := ParseComment(lines)
+			if key != "" {
+				keyToDescriptions[key] = description
+			}
 		}
+	} else {
+		var (
+			rawNodes     []*yaml.Node
+			survivingPos map[nodePos]bool
+			seqRemap     *sequenceDescriptionRemapper
+		)
+		if hasIgnoredNodes(values) {
+			if len(parsedComments) > 0 {
+				collectPhysicalNodes(values, &rawNodes)
+				seqRemap = collectSequenceDescriptionRemap(values)
+			}
+			removeIgnoredValues(values)
+			if len(parsedComments) > 0 {
+				survivingPos = make(map[nodePos]bool)
+				collectReachableNodePositions(values, make(map[*yaml.Node]bool), survivingPos)
+			}
+		}
+		for _, c := range parsedComments {
+			if survivingPos != nil && isOwnedByRemovedNode(c, rawNodes, survivingPos) {
+				continue
+			}
+			key, description := ParseComment(c.lines)
+			if key != "" {
+				keyToDescriptions[key] = description
+			}
+		}
+		keyToDescriptions = seqRemap.apply(keyToDescriptions)
 	}
-	if !includeIgnored {
-		removeIgnoredValues(values)
-	}
+
 	if err := CheckDocumentation(values, keyToDescriptions, lintingConfig); err != nil {
 		return nil, nil, err
 	}

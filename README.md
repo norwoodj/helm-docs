@@ -718,7 +718,7 @@ The description must contain text. Empty comments, type declarations alone, and 
 still leave its children subject to checks.
 To give a child its own row in the Values table, add a `# -- Description` comment directly above the child key.
 
-To opt a single documented map, list, or list item into the same behavior without enabling `--strict-skip-children` chart-wide, add `# @strict-skip-children` to its comment block:
+**Unreleased** · To skip strict checks beneath a single documented map, list, or list item without enabling `--strict-skip-children` chart-wide, add `# @strict-skip-children` to its comment block:
 
 ```yaml
 # -- Container liveness probe.
@@ -729,7 +729,7 @@ livenessProbe:
     port: http
 ```
 
-Other documented parents in the chart still require descriptions on their children under `-x`.
+The annotated parent still needs a non-empty description, and other documented parents in the chart keep full strict checks under `-x`.
 
 ### Pre-commit hook
 
