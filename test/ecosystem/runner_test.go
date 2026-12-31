@@ -229,14 +229,61 @@ fi`)
 func TestBaselineIntegrity(t *testing.T) {
 	cfg := localCorpus(t, "fixture")
 	cfg.CandidateBin = wrapper(t, success)
-	for _, message := range []string{"level=warning Error rendering template", "Error writing README", "level=error msg=failed", "Could not open chart README file"} {
+	for _, message := range []string{
+		"level=error msg=failed",
+		"level=warning Error generating gotemplates for chart app: invalid template",
+		"level=warning Error generating template data for chart app: invalid data",
+		"level=warning Could not open chart README file app/README.md, skipping chart",
+		"level=warning Error closing documentation file app/README.md: write failed",
+		"level=warning Error generating documentation for chart app: invalid template",
+		"level=warning Error generating documentation file for chart app: write failed",
+		"level=warning Error evaluating dependency values for chart app, skipping: invalid dependency",
+		"level=warning Error parsing information for chart app, skipping: yaml: line 2: did not find expected key",
+		"level=warning Error parsing information for chart app, skipping: stat app/other-values.yaml: no such file or directory",
+	} {
 		cfg.BaselineBin = wrapper(t, success+"echo '"+message+"' >&2")
 		result := runFixture(t, cfg)
-		require.False(t, result.Passed)
+		require.False(t, result.Passed, message)
 		require.True(t, result.BaselineIncomplete)
 		require.Zero(t, *result.Baseline.ExitCode)
 		require.Equal(t, "failed", result.Comparison.Status)
 	}
+}
+
+func TestBaselineMissingValuesFile(t *testing.T) {
+	cfg := localCorpus(t, "fixture")
+	cfg.CandidateBin = wrapper(t, success)
+	manifest := readFile(t, cfg.ManifestPath)
+	for _, tc := range []struct{ args, missing string }{
+		{"[]", "charts/crds/values.yaml"},
+		{"[-f, custom.yaml]", "charts/crds/custom.yaml"},
+		{"[-f=custom.yaml]", "charts/crds/custom.yaml"},
+		{"[--values-file, custom.yaml]", "charts/crds/custom.yaml"},
+		{"[--values-file=custom.yaml]", "charts/crds/custom.yaml"},
+		{"[-f, old.yaml, --values-file=./config/custom.yaml]", `charts\crds\config\custom.yaml`},
+		{"[--values-file=old.yaml, -f, 'config\\custom.yaml']", "charts/crds/config/custom.yaml"},
+	} {
+		writeFile(t, cfg.ManifestPath, manifest+"  args: "+tc.args+"\n")
+		cfg.BaselineBin = wrapper(t, success+"printf '%s\\n' 'level=warning Error parsing information for chart charts/crds, skipping: stat "+tc.missing+": no such file or directory' >&2")
+		result := runFixture(t, cfg)
+		require.True(t, result.Passed, "%s: %s", tc.args, result.Baseline.Error)
+		require.False(t, result.BaselineIncomplete)
+		require.Equal(t, []string{"charts/crds"}, result.Baseline.Diagnostics.Skipped)
+		require.Equal(t, "passed", result.Comparison.Status)
+	}
+}
+
+func TestPermissionOnlyPatch(t *testing.T) {
+	cfg := localCorpus(t, "fixture")
+	cfg.BaselineBin = wrapper(t, success+"chmod 0644 AGENTS.md")
+	cfg.CandidateBin = wrapper(t, success+"chmod 0640 AGENTS.md")
+	result := runFixture(t, cfg)
+	require.True(t, result.Passed, result.Comparison.Error)
+	require.Equal(t, []string{"AGENTS.md"}, result.Changes.Changed)
+	patch := readFile(t, filepath.Join(cfg.OutputDir, "diffs/fixture.patch"))
+	require.Contains(t, patch, "--- a/AGENTS.md\n+++ b/AGENTS.md")
+	require.Contains(t, patch, "-regular 0644 ")
+	require.Contains(t, patch, "+regular 0640 ")
 }
 
 func TestPatchAndSummary(t *testing.T) {

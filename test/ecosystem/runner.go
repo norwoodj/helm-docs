@@ -25,7 +25,23 @@ type Diagnostics struct {
 	GenerationError string   `json:"generationError,omitempty"`
 }
 
-func parseDiagnostics(filename string) (*Diagnostics, error) {
+func valuesFileFromArgs(args []string) string {
+	valuesFile := "values.yaml"
+	for i, arg := range args {
+		flag, value, inline := strings.Cut(arg, "=")
+		if flag != "-f" && flag != "--values-file" {
+			continue
+		}
+		if inline {
+			valuesFile = value
+		} else if i+1 < len(args) {
+			valuesFile = args[i+1]
+		}
+	}
+	return path.Clean(strings.ReplaceAll(valuesFile, `\`, "/"))
+}
+
+func parseDiagnostics(filename, valuesFile string) (*Diagnostics, error) {
 	file, err := os.Open(filename)
 	if err != nil {
 		return nil, err
@@ -61,7 +77,7 @@ func parseDiagnostics(filename string) (*Diagnostics, error) {
 		if strings.Contains(line, "level=error") {
 			d.Errors++
 		}
-		if d.GenerationError == "" && generationFailed(line, parseFailure) {
+		if d.GenerationError == "" && generationFailed(line, parseFailure, valuesFile) {
 			d.GenerationError = strings.Clone(strings.TrimSpace(line[:min(len(line), 1024)]))
 		}
 		if err == io.EOF {
@@ -73,13 +89,26 @@ func parseDiagnostics(filename string) (*Diagnostics, error) {
 	return d, nil
 }
 
-func generationFailed(line string, parseFailure bool) bool {
+func generationFailed(line string, parseFailure bool, valuesFile string) bool {
 	if parseFailure {
-		return !strings.Contains(line, "values.yaml: no such file or directory")
+		_, reason, _ := strings.Cut(line, ", skipping: ")
+		filename, _, missing := strings.Cut(reason, ": no such file or directory")
+		if !missing {
+			return true
+		}
+		filename = strings.TrimPrefix(strings.TrimPrefix(filename, "stat "), "open ")
+		filename = path.Clean(strings.ReplaceAll(filename, `\`, "/"))
+		return filename != valuesFile && !strings.HasSuffix(filename, "/"+valuesFile)
 	}
+	// v1.16.1 reports these failures as warnings and can still exit successfully.
 	for _, message := range []string{
-		"Error rendering", "Error writing", "Error generating", "Error opening",
-		"Could not open chart README file", "Error closing documentation file",
+		"Error generating gotemplates for chart ",
+		"Error generating template data for chart ",
+		"Could not open chart README file ",
+		"Error closing documentation file ",
+		"Error generating documentation for chart ",
+		"Error generating documentation file for chart ",
+		"Error evaluating dependency values for chart ",
 	} {
 		if strings.Contains(line, message) {
 			return true
@@ -164,7 +193,7 @@ func (r *repoRun) helmDocs(ctx context.Context, s *Stage, label, dir, bin string
 	args := slices.Concat(r.entry.Args, extra)
 	code, err := command(ctx, dir, prefix, bin, args...)
 	s.ExitCode = &code
-	diagnostics, parseErr := parseDiagnostics(prefix + ".stderr.log")
+	diagnostics, parseErr := parseDiagnostics(prefix+".stderr.log", valuesFileFromArgs(r.entry.Args))
 	s.Diagnostics = diagnostics
 	if len(extra) > 0 {
 		info, statErr := os.Stat(prefix + ".stdout.log")

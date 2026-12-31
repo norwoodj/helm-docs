@@ -57,7 +57,10 @@ GO111MODULE=on go get github.com/norwoodj/helm-docs/cmd/helm-docs
 
 ### Ecosystem regression tests
 
-Run these online checks before a release or when changing chart discovery, generation or validation.
+These optional online checks run nightly on the upstream repository. You can also run them before
+a release or when changing chart discovery, generation or validation. They do not run on pull
+requests or block merging.
+
 The runner fetches pinned public repositories, generates documentation and verifies that both
 `--check` and `--check --diff` succeed with empty stdout and leave the generated tree intact.
 
@@ -67,9 +70,9 @@ make test-ecosystem ECOSYSTEM_ARGS='--repos prometheus-community-helm-charts,jen
 make test-ecosystem ECOSYSTEM_ARGS='--baseline /path/to/helm-docs'
 ```
 
-Local runs skip comparison unless you supply `--baseline`. CI runs nightly on the upstream repository,
-on RC tag pushes and via `workflow_dispatch`, never on pull requests. CI selects the latest stable tag
-whose commit differs from the candidate. Set `baseline_ref` to a specific ref or `none` to disable comparison.
+Local runs skip comparison unless you supply `--baseline`. CI also runs on RC tag pushes and via
+`workflow_dispatch`. It selects the latest stable tag whose commit differs from the candidate.
+Set `baseline_ref` to a specific ref or `none` to disable comparison.
 
 Read `ecosystem-e2e-report/summary.md` for stage results and samples. The artifact includes
 `results.json`, logs and full patches under `diffs/`. Documentation differences are informational.

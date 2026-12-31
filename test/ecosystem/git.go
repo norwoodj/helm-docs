@@ -124,7 +124,10 @@ func (r *repoRun) writePatch(ctx context.Context, stage *Stage, before, after tr
 		}
 		old, had := before[path]
 		current, has := after[path]
-		if old.Mode&os.ModeSymlink != 0 || current.Mode&os.ModeSymlink != 0 {
+		// Git tracks only the executable bit on regular files.
+		modeOnly := had && has && old.Mode.IsRegular() && current.Mode.IsRegular() &&
+			old.Digest == current.Digest && old.Mode != current.Mode
+		if modeOnly || old.Mode&os.ModeSymlink != 0 || current.Mode&os.ModeSymlink != 0 {
 			_, err = fmt.Fprintf(writer, "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-%s\n+%s\n",
 				path, path, path, path, old.describe(), current.describe())
 			if err != nil {
