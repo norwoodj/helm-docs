@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Features
+
+- Add standalone `# @type -- <type>` metadata tag to set the displayed `Type` column without changing default-value formatting ([#468](https://github.com/norwoodj/helm-docs/issues/468)).
+
 ## 1.17.0-rc2 (2026-12-30)
 
 Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc2) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0-rc2)
