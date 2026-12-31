@@ -2088,16 +2088,20 @@ partialList:
     value: bar
 `
 
-	parseRows := func(omit bool) map[string]valueRow {
+	parseRows := func(omit, ignoreNonDesc bool, yamlSrc string) map[string]valueRow {
 		t.Helper()
 		viper.Set("omit-parent-defaults", omit)
+		viper.Set("ignore-non-descriptions", ignoreNonDesc)
 		info, err := helm.ParseArchivedChart("demo", map[string][]byte{
 			filepath.Join("demo", "Chart.yaml"):  []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
-			filepath.Join("demo", "values.yaml"): []byte(valuesYAML),
+			filepath.Join("demo", "values.yaml"): []byte(yamlSrc),
 		})
 		require.NoError(t, err)
 		rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
 		require.NoError(t, err)
+		if ignoreNonDesc {
+			rows = removeRowsWithoutDescription(rows)
+		}
 		byKey := make(map[string]valueRow, len(rows))
 		for _, row := range rows {
 			byKey[row.Key] = row
@@ -2105,44 +2109,68 @@ partialList:
 		return byKey
 	}
 
-	withoutFlag := parseRows(false)
-	require.Equal(t, "`{\"mode\":\"managed\",\"tls\":{\"enabled\":false}}`", withoutFlag["gateway"].Default)
-	require.True(t, withoutFlag["gateway"].IsDefaultGenerated)
-	require.Equal(t, "`{\"enabled\":false}`", withoutFlag["gateway.tls"].Default)
+	requireRow := func(rows map[string]valueRow, key string) valueRow {
+		t.Helper()
+		row, ok := rows[key]
+		require.True(t, ok, "expected row %q to exist", key)
+		return row
+	}
 
-	withFlag := parseRows(true)
+	withoutFlag := parseRows(false, false, valuesYAML)
+	require.Equal(t, "`{\"mode\":\"managed\",\"tls\":{\"enabled\":false}}`", requireRow(withoutFlag, "gateway").Default)
+	require.True(t, requireRow(withoutFlag, "gateway").IsDefaultGenerated)
+	require.Equal(t, "`{\"enabled\":false}`", requireRow(withoutFlag, "gateway.tls").Default)
 
-	require.Empty(t, withFlag["gateway"].Default)
-	require.False(t, withFlag["gateway"].IsDefaultGenerated)
-	require.Equal(t, "`\"managed\"`", withFlag["gateway.mode"].Default)
-	require.Empty(t, withFlag["gateway.tls"].Default)
-	require.False(t, withFlag["gateway.tls"].IsDefaultGenerated)
-	require.Equal(t, "`false`", withFlag["gateway.tls.enabled"].Default)
+	withFlag := parseRows(true, false, valuesYAML)
 
-	require.Equal(t, "See values.yaml", withFlag["customDefault"].AutoDefault)
-	require.Empty(t, withFlag["customDefault"].Default)
-	require.False(t, withFlag["customDefault"].IsDefaultGenerated)
-	require.Contains(t, withFlag["yamlParent"].Default, "child: 1")
-	require.False(t, withFlag["yamlParent"].IsDefaultGenerated)
+	require.Empty(t, requireRow(withFlag, "gateway").Default)
+	require.False(t, requireRow(withFlag, "gateway").IsDefaultGenerated)
+	require.Equal(t, "`\"managed\"`", requireRow(withFlag, "gateway.mode").Default)
+	require.Empty(t, requireRow(withFlag, "gateway.tls").Default)
+	require.False(t, requireRow(withFlag, "gateway.tls").IsDefaultGenerated)
+	require.Equal(t, "`false`", requireRow(withFlag, "gateway.tls.enabled").Default)
 
-	require.Equal(t, "`{\"documented\":true,\"undocumented\":2}`", withFlag["partial"].Default)
-	require.True(t, withFlag["partial"].IsDefaultGenerated)
+	require.Equal(t, "See values.yaml", requireRow(withFlag, "customDefault").AutoDefault)
+	require.Empty(t, requireRow(withFlag, "customDefault").Default)
+	require.False(t, requireRow(withFlag, "customDefault").IsDefaultGenerated)
+	require.Contains(t, requireRow(withFlag, "yamlParent").Default, "child: 1")
+	require.False(t, requireRow(withFlag, "yamlParent").IsDefaultGenerated)
 
-	require.Empty(t, withFlag["nestedPartial"].Default)
-	require.False(t, withFlag["nestedPartial"].IsDefaultGenerated)
-	require.Equal(t, "`{\"enabled\":true,\"hidden\":false}`", withFlag["nestedPartial.inner"].Default)
-	require.True(t, withFlag["nestedPartial.inner"].IsDefaultGenerated)
+	require.Equal(t, "`{\"documented\":true,\"undocumented\":2}`", requireRow(withFlag, "partial").Default)
+	require.True(t, requireRow(withFlag, "partial").IsDefaultGenerated)
 
-	require.Equal(t, "`[\"GET\",\"POST\"]`", withFlag["methods"].Default)
-	require.True(t, withFlag["methods"].IsDefaultGenerated)
-	require.Equal(t, "`{}`", withFlag["emptyMap"].Default)
-	require.Equal(t, "`[]`", withFlag["emptyList"].Default)
+	require.Empty(t, requireRow(withFlag, "nestedPartial").Default)
+	require.False(t, requireRow(withFlag, "nestedPartial").IsDefaultGenerated)
+	require.Equal(t, "`{\"enabled\":true,\"hidden\":false}`", requireRow(withFlag, "nestedPartial.inner").Default)
+	require.True(t, requireRow(withFlag, "nestedPartial.inner").IsDefaultGenerated)
 
-	require.Empty(t, withFlag["hosts"].Default)
-	require.False(t, withFlag["hosts"].IsDefaultGenerated)
-	require.Equal(t, "`{\"host\":\"one\"}`", withFlag["hosts[0]"].Default)
-	require.Empty(t, withFlag["env"].Default)
-	require.False(t, withFlag["env"].IsDefaultGenerated)
-	require.Equal(t, "`[{\"name\":\"FOO\",\"value\":\"bar\"}]`", withFlag["partialList"].Default)
-	require.True(t, withFlag["partialList"].IsDefaultGenerated)
+	require.Equal(t, "`[\"GET\",\"POST\"]`", requireRow(withFlag, "methods").Default)
+	require.True(t, requireRow(withFlag, "methods").IsDefaultGenerated)
+	require.Equal(t, "`{}`", requireRow(withFlag, "emptyMap").Default)
+	require.Equal(t, "`[]`", requireRow(withFlag, "emptyList").Default)
+
+	require.Empty(t, requireRow(withFlag, "hosts").Default)
+	require.False(t, requireRow(withFlag, "hosts").IsDefaultGenerated)
+	require.Equal(t, "`{\"host\":\"one\"}`", requireRow(withFlag, "hosts[0]").Default)
+
+	// Direct child env[0] has no row of its own (only env[0].name and env[0].value),
+	// so env must retain its generated default.
+	require.Equal(t, "`[{\"name\":\"FOO\",\"value\":\"bar\"}]`", requireRow(withFlag, "env").Default)
+	require.True(t, requireRow(withFlag, "env").IsDefaultGenerated)
+	require.NotContains(t, withFlag, "env[0]")
+
+	require.Equal(t, "`[{\"name\":\"FOO\",\"value\":\"bar\"}]`", requireRow(withFlag, "partialList").Default)
+	require.True(t, requireRow(withFlag, "partialList").IsDefaultGenerated)
+
+	// A child filtered out by --ignore-non-descriptions must not cause the parent default to be omitted.
+	filteredYAML := `
+# -- Gateway settings.
+gateway:
+  # gateway.mode -- (string)
+  mode: managed
+`
+	filtered := parseRows(true, true, filteredYAML)
+	require.Equal(t, "`{\"mode\":\"managed\"}`", requireRow(filtered, "gateway").Default)
+	require.True(t, requireRow(filtered, "gateway").IsDefaultGenerated)
+	require.NotContains(t, filtered, "gateway.mode")
 }

@@ -238,10 +238,15 @@ func createValueRow(
 }
 
 type valueRowOptions struct {
-	documentLeafNodes  bool
-	inheritSections    bool
-	omitParentDefaults bool
-	section            string
+	documentLeafNodes     bool
+	inheritSections       bool
+	omitParentDefaults    bool
+	ignoreNonDescriptions bool
+	section               string
+}
+
+func isRowVisible(row valueRow, ignoreNonDescriptions bool) bool {
+	return !ignoreNonDescriptions || row.Description != "" || row.AutoDescription != ""
 }
 
 func createValueRowsFromList(
@@ -266,7 +271,7 @@ func createValueRowsFromList(
 			return nil, false, err
 		}
 
-		return []valueRow{emptyListRow}, true, nil
+		return []valueRow{emptyListRow}, isRowVisible(emptyListRow, options.ignoreNonDescriptions), nil
 	}
 
 	valueRows := make([]valueRow, 0)
@@ -341,7 +346,7 @@ func createValueRowsFromList(
 		valueRows[0].IsDefaultGenerated = false
 	}
 
-	return valueRows, hasParentRow || allChildrenCovered, nil
+	return valueRows, hasParentRow && isRowVisible(valueRows[0], options.ignoreNonDescriptions), nil
 }
 
 func createValueRowsFromObject(
@@ -373,7 +378,7 @@ func createValueRowsFromObject(
 		if err != nil {
 			return nil, false, err
 		}
-		return []valueRow{documentedRow}, true, nil
+		return []valueRow{documentedRow}, isRowVisible(documentedRow, options.ignoreNonDescriptions), nil
 	}
 
 	valueRows := make([]valueRow, 0)
@@ -449,7 +454,7 @@ func createValueRowsFromObject(
 		valueRows[0].IsDefaultGenerated = false
 	}
 
-	return valueRows, hasParentRow || allChildrenCovered, nil
+	return valueRows, hasParentRow && isRowVisible(valueRows[0], options.ignoreNonDescriptions), nil
 }
 
 func createValueRowsFromField(
@@ -497,7 +502,7 @@ func createValueRowsFromFieldWithCoverage(
 		switch value.Tag {
 		case nullTag:
 			leafValueRow, err := createValueRow(prefix, nil, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err == nil, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case strTag:
 			// extra check to see if the node is a string, but @notationType was declared
 			if autoDescription.NotationType != "" {
@@ -517,7 +522,7 @@ func createValueRowsFromFieldWithCoverage(
 						return nil, false, err
 					}
 
-					return []valueRow{leafValueRow}, true, nil
+					return []valueRow{leafValueRow}, isRowVisible(leafValueRow, options.ignoreNonDescriptions), nil
 				default:
 					// Any other case means we let the template renderer to decide how to
 					// format the default value. But the value are stored as raw string
@@ -530,13 +535,13 @@ func createValueRowsFromFieldWithCoverage(
 						return nil, false, err
 					}
 
-					return []valueRow{leafValueRow}, true, nil
+					return []valueRow{leafValueRow}, isRowVisible(leafValueRow, options.ignoreNonDescriptions), nil
 				}
 			}
 			fallthrough
 		case timestampTag:
 			leafValueRow, err := createValueRow(prefix, value.Value, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err == nil, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case intTag:
 			var decodedValue int
 			err := value.Decode(&decodedValue)
@@ -545,7 +550,7 @@ func createValueRowsFromFieldWithCoverage(
 			}
 
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err == nil, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case floatTag:
 			if autoDescription.NotationType == yamlType {
 				// Copy the node without attached comments so yaml.Marshal preserves the
@@ -559,7 +564,7 @@ func createValueRowsFromFieldWithCoverage(
 					return nil, false, err
 				}
 				leafValueRow, err := createValueRow(prefix, []byte(strings.TrimRight(string(marshaled), "\n")), description, autoDescription, key.Column, key.Line)
-				return []valueRow{leafValueRow}, err == nil, err
+				return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 			}
 			var decodedValue float64
 			err := value.Decode(&decodedValue)
@@ -567,7 +572,7 @@ func createValueRowsFromFieldWithCoverage(
 				return []valueRow{}, false, err
 			}
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err == nil, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 
 		case boolTag:
 			var decodedValue bool
@@ -576,7 +581,7 @@ func createValueRowsFromFieldWithCoverage(
 				return []valueRow{}, false, err
 			}
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err == nil, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		}
 	}
 

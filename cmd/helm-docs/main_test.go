@@ -803,4 +803,22 @@ customDefault:
 	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "true")
 	envDoc := run()
 	require.Contains(t, envDoc, "| gateway | object |  | Gateway settings. |")
+	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "")
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(`# -- Gateway settings.
+gateway:
+  # gateway.mode -- (string)
+  mode: managed
+
+# -- Hosts.
+hosts:
+  -
+    # -- Host name.
+    name: one
+`), 0o600))
+	filteredDoc := run("--ignore-non-descriptions", "--omit-parent-defaults")
+	require.Contains(t, filteredDoc, "| gateway | object | `{\"mode\":\"managed\"}` | Gateway settings. |")
+	require.NotContains(t, filteredDoc, "| gateway.mode |")
+	require.Contains(t, filteredDoc, "| hosts | list | `[{\"name\":\"one\"}]` | Hosts. |")
+	require.Contains(t, filteredDoc, "| hosts[0].name | string | `\"one\"` | Host name. |")
 }

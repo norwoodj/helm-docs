@@ -146,9 +146,10 @@ func getUnsortedValueRows(document *yaml.Node, descriptions map[string]helm.Char
 	}
 
 	return createValueRowsFromField("", nil, document.Content[0], descriptions, valueRowOptions{
-		documentLeafNodes:  true,
-		inheritSections:    viper.GetBool("inherit-sections"),
-		omitParentDefaults: viper.GetBool("omit-parent-defaults"),
+		documentLeafNodes:     true,
+		inheritSections:       viper.GetBool("inherit-sections"),
+		omitParentDefaults:    viper.GetBool("omit-parent-defaults"),
+		ignoreNonDescriptions: viper.GetBool("ignore-non-descriptions"),
 	})
 }
 
