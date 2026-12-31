@@ -214,7 +214,11 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 		}
 
 		if warn && !isRaw {
-			if tagMatch := malformedValueTagRegex.FindStringSubmatch(line); len(tagMatch) > 1 {
+			tagMatch := malformedValueTagRegex.FindStringSubmatch(line)
+			if len(tagMatch) == 0 {
+				tagMatch = malformedValueTypeTagRegex.FindStringSubmatch(line)
+			}
+			if len(tagMatch) > 1 {
 				log.Warnf("Malformed @%s annotation line %q; expected '# @%s -- <value>'", tagMatch[1], strings.TrimSpace(line), tagMatch[1])
 			}
 		}

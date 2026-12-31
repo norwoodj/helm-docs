@@ -747,3 +747,36 @@ func TestInvalidTemplateDelimiters(t *testing.T) {
 		require.ErrorContains(t, cmd.Execute(), "--template-left-delimiter and --template-right-delimiter")
 	}
 }
+
+func runReviewRegressionFixture(t *testing.T, values string, args ...string) (string, error) {
+	t.Helper()
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs(append([]string{"-c", root}, args...))
+	if err := cmd.Execute(); err != nil {
+		return "", err
+	}
+	doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+	require.NoError(t, err)
+	return string(doc), nil
+}
+
+func TestStandaloneTypePreservesLegacyPaths(t *testing.T) {
+	doc, err := runReviewRegressionFixture(t, `# @type-custom -- Custom configuration.
+"@type-custom": true
+# @section-custom -- Custom section key.
+"@section-custom": true
+# -- Fixed port.
+# @type -- int
+port: null
+`, "-x")
+	require.NoError(t, err, "legacy keys must remain documented")
+	require.Contains(t, doc, "Custom configuration.")
+	require.Contains(t, doc, "Custom section key.")
+	require.Contains(t, doc, "| port | int | `nil` | Fixed port. |")
+}
