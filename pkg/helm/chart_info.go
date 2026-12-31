@@ -88,6 +88,10 @@ type ChartValueDescription struct {
 	// documented value. It applies by path in hand-built comment maps and needs
 	// no private state, so copies and JSON round trips preserve the result.
 	StrictSkipChildren bool
+	// StrictSkipTargetPath holds the post-filter path that inherits this entry's
+	// strict-skip-children behavior when ignored list items shift its index.
+	// Kept separate from map keys so rendering does not gain extra rows.
+	StrictSkipTargetPath string `json:",omitempty"`
 }
 
 // PreferredValueType resolves explicit types across comment styles.
@@ -219,6 +223,15 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 		skipChildren:               config.SkipChildrenOfDocumentedValues,
 		allowSectionOnlyContainers: config.AllowSectionOnlyContainers,
 	}
+	for _, desc := range comments {
+		if desc.StrictSkipTargetPath == "" || !hasNonEmptyDescription(desc) {
+			continue
+		}
+		if checker.remappedSkips == nil {
+			checker.remappedSkips = make(map[string]bool)
+		}
+		checker.remappedSkips[desc.StrictSkipTargetPath] = true
+	}
 	checker.checkNode(rootNode.Content[0], nil, "", false, false)
 	valuesWithoutDocs := checker.missing
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
@@ -290,6 +303,7 @@ func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool, all
 }
 
 type documentationChecker struct {
+	remappedSkips              map[string]bool
 	comments                   map[string]ChartValueDescription
 	checked                    map[*yaml.Node]bool // Mapping keys checked at their first visible use.
 	completed                  map[*yaml.Node]bool // Values that need no further traversal at other paths.
@@ -324,12 +338,11 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderP
 				}
 			}
 			childRenderPath := FormatNextListKeyPrefix(renderPath, i)
-			if desc, ok := c.comments[childRenderPath]; ok {
-				if (c.skipChildren && hasNonEmptyDescription(desc)) ||
-					(!renderAmbiguous && shouldSkipChildren(desc, false)) {
-					complete = false
-					continue
-				}
+			desc := c.comments[childRenderPath]
+			if (c.skipChildren && hasNonEmptyDescription(desc)) ||
+				(!renderAmbiguous && (shouldSkipChildren(desc, false) || c.remappedSkips[childRenderPath])) {
+				complete = false
+				continue
 			}
 			childStrictPath := childPath(path, fmt.Sprintf("[%d]", i))
 			if !c.checkNode(child, childStrictPath, childRenderPath, strictAmbiguous, renderAmbiguous) {
@@ -355,7 +368,9 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 
 	legacyStrict, hasLegacyStrict := c.comments[pathString]
 	legacySkip := (c.skipChildren && hasNonEmptyDescription(legacyStrict)) ||
-		(!strictAmbiguous && shouldSkipChildren(legacyStrict, false))
+		(!strictAmbiguous && (shouldSkipChildren(legacyStrict, false) || c.remappedSkips[pathString]))
+	// A moved description still documents its target key during strict checks.
+	hasLegacyStrict = hasLegacyStrict || legacySkip
 	var nodeDesc ChartValueDescription
 	hasNodeDesc := false
 	if !hasLegacyStrict || !legacySkip {

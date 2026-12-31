@@ -72,9 +72,12 @@ func collectActiveLegacyStrictSkips(root *yaml.Node, includeIgnored bool) map[st
 		case yaml.MappingNode:
 			for i := 0; i+1 < len(node.Content); i += 2 {
 				key, value := node.Content[i], node.Content[i+1]
-				hidden := !includeIgnored && isIgnoredEntry(key, value)
-				visit(key, hidden)
-				visit(value, hidden)
+				keyHidden := !includeIgnored && isIgnored(key)
+				valueHidden := !includeIgnored && isIgnored(value)
+				visit(key, keyHidden || valueHidden)
+				if !keyHidden {
+					visit(value, valueHidden)
+				}
 			}
 		case yaml.DocumentNode, yaml.SequenceNode:
 			for _, child := range node.Content {
@@ -172,21 +175,18 @@ func reconcileLegacyStrictSkips(root *yaml.Node, descriptions map[string]ChartVa
 	// Clear stale bits before applying moves. A destination can itself be
 	// another item's source, and ordinary descriptions stay at their keys.
 	for key, desc := range descriptions {
+		desc.StrictSkipTargetPath = ""
 		desc.StrictSkipChildren = active[key] && hasNonEmptyDescription(desc) && !plan.cleared[key] &&
 			!isRemovedSequenceKey(key, plan.removedRender, plan.removedStrict)
 		descriptions[key] = desc
 	}
-	for _, key := range slices.Sorted(maps.Keys(plan.moved)) {
-		src := descriptions[plan.moved[key]]
-		if !hasNonEmptyDescription(src) {
-			continue
+	for _, dstKey := range slices.Sorted(maps.Keys(plan.moved)) {
+		srcKey := plan.moved[dstKey]
+		src := descriptions[srcKey]
+		if hasNonEmptyDescription(src) {
+			src.StrictSkipTargetPath = dstKey
+			descriptions[srcKey] = src
 		}
-		dst := descriptions[key]
-		if !hasNonEmptyDescription(dst) {
-			dst = ChartValueDescription{Description: src.Description}
-		}
-		dst.StrictSkipChildren = true
-		descriptions[key] = dst
 	}
 }
 

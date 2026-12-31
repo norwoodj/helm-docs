@@ -1065,7 +1065,7 @@ detached:
 		{
 			name: "shifted surviving list items preserve detached legacy tags",
 			values: `
-# hosts[1] -- Public host.
+# hosts[1] -- Primary.
 # @strict-skip-children
 
 # nested.[1].tls -- Public TLS.
@@ -1075,8 +1075,9 @@ detached:
 hosts:
   # @ignore
   - host: internal
-  # -- Public host.
-  - host: public
+  - host: primary
+  # -- Secondary.
+  - host: secondary
 
 # -- Nested hosts.
 nested:
@@ -1085,6 +1086,7 @@ nested:
   # -- Public host.
   - tls: {enabled: true}
 `,
+			missing: "hosts.[1].host",
 		},
 		{
 			name: "include-ignored-values honors tags on ignored list items and merged values",

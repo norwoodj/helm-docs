@@ -411,6 +411,29 @@ hosts:
 	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
 	require.NoError(t, err)
 	require.Contains(t, string(readme), "| hosts[0] | object | `{\"host\":\"public\"}` | Internal host. |")
+
+	const shifted = `# hosts[1] -- Primary.
+# @strict-skip-children
+
+# -- Hosts.
+hosts:
+  # @ignore
+  - host: internal
+  - host: primary
+  # -- Secondary.
+  - host: secondary
+`
+	render := func(values string) string {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(values), 0o644))
+		require.NoError(t, run("-g", valid))
+		output, err := os.ReadFile(filepath.Join(valid, "README.md"))
+		require.NoError(t, err)
+		return string(output)
+	}
+	plain := render(strings.Replace(shifted, "# @strict-skip-children\n", "", 1))
+	require.Equal(t, plain, render(shifted))
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nhosts.[1].host")
 }
 
 func TestChartVersion(t *testing.T) {
