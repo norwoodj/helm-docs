@@ -1,5 +1,9 @@
 ## Unreleased
 
+## 1.17.0-rc3 (2026-12-31)
+
+Release: [`v1.17.0-rc3`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc3) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc2...v1.17.0-rc3)
+
 ### Upgrade notes
 
 - Sectioned charts that use `@example` and were previously generated with `v1.17.0-rc1` or `v1.17.0-rc2` now omit the empty `Example` column from sections without examples, including `Other Values` ([#466](https://github.com/norwoodj/helm-docs/issues/466), [#469](https://github.com/norwoodj/helm-docs/pull/469)).
