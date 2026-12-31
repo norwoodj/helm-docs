@@ -346,6 +346,18 @@ controller:
   image:
 ```
 
+**Unreleased** · You can also declare an explicit type with a standalone `# @type -- <type>` metadata tag after `# --` (or a legacy `# key --` comment).
+This sets the `Type` column in Markdown and HTML tables without altering how `Default` is formatted or adding a `(type)` prefix to the description text:
+
+```yaml
+service:
+  # -- Fixed NodePort number.
+  # @type -- int
+  nodePort: null
+```
+
+When multiple type annotations appear on the same key, `# -- (type)` takes precedence over `# @type --`, which takes precedence over `# @notationType --`.
+
 <a id="default-valuescolumn"></a>
 
 ### Default values
@@ -857,7 +869,7 @@ Inside `{{ range .Values }}`, the [table templates](./pkg/document/template.go) 
 | Field | Meaning |
 | --- | --- |
 | `.Key` | Full path of the value in `values.yaml`. |
-| `.Type` | Inferred YAML type, or the type specified by `# -- (mytype)`. |
+| `.Type` | Inferred YAML type, or the type specified by `# -- (mytype)` or `# @type -- mytype` (**Unreleased**). |
 | `.NotationType` | Rendering hint from `# @notationType -- yaml` (in `# --` comments). |
 | `.Default`, `.AutoDefault` | Displayed default, including any `@default` override. Use `{{ default .AutoDefault .Default }}` to handle both comment styles. |
 | `.Example` | Sample or accepted values from `@example` (**Unreleased**). |

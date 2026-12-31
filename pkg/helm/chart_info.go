@@ -29,11 +29,12 @@ var (
 	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
 	exampleValueRegex        = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
 	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
+	valueTypeTagRegex        = regexp.MustCompile(`^\s*#\s+@type\s+--\s+(\S.*?)\s*$`)
 	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
 	sectionRegex             = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
 	extraRegex               = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
 	extraContinuationRegex   = regexp.MustCompile(`^\s*# ?(.*)$`)
-	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
+	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|example|section|type|notationType)\b`)
 	malformedExtraTagRegex   = regexp.MustCompile(`^\s*#\s+@extra\b`)
 )
 
@@ -393,7 +394,8 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 				continue
 			}
 			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
-				sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) {
+				sectionRegex.MatchString(currentLine) || valueTypeTagRegex.MatchString(currentLine) ||
+				valueNotationTypeRegex.MatchString(currentLine) || malformedValueTagRegex.MatchString(currentLine) {
 				continue
 			}
 			key, _, ok := splitValueDescriptionLine(currentLine)

@@ -160,9 +160,11 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 	}
 
 	valueTypeMatch := valueTypeRegex.FindStringSubmatch(c.Description)
+	hasInlineValueType := false
 	if len(valueTypeMatch) > 0 && valueTypeMatch[1] != "" {
 		c.ValueType = valueTypeMatch[1]
 		c.Description = valueTypeMatch[2]
+		hasInlineValueType = true
 	}
 
 	var isRaw = false
@@ -174,6 +176,7 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 
 		rawFlagMatch := rawDescriptionRegex.FindStringSubmatch(line)
 		defaultCommentMatch := defaultValueRegex.FindStringSubmatch(line)
+		typeCommentMatch := valueTypeTagRegex.FindStringSubmatch(line)
 		notationTypeCommentMatch := valueNotationTypeRegex.FindStringSubmatch(line)
 		sectionCommentMatch := sectionRegex.FindStringSubmatch(line)
 
@@ -185,6 +188,13 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 		if len(defaultCommentMatch) > 1 {
 			c.Default = defaultCommentMatch[1]
 			c.HasDefault = true
+			continue
+		}
+
+		if len(typeCommentMatch) > 1 {
+			if !hasInlineValueType {
+				c.ValueType = typeCommentMatch[1]
+			}
 			continue
 		}
 
