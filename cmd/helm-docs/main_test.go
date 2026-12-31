@@ -281,6 +281,41 @@ service:
 	require.FileExists(t, filepath.Join(missing, "README.md"))
 	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "true")
 	require.NoError(t, run("-x", "-g", valid))
+	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# -- Gateway settings.
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  undocumentedKey: foo
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`), 0o644))
+	err = run("-x", "-g", valid)
+	require.ErrorContains(t, err, "gateway.undocumentedKey")
+	require.NotContains(t, err.Error(), "livenessProbe")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# -- Gateway settings.
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`), 0o644))
+	require.NoError(t, os.Remove(filepath.Join(valid, "README.md.gotmpl")))
+	require.NoError(t, run("-x", "-g", valid))
+	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(readme), "Container liveness probe.")
+	require.NotContains(t, string(readme), "@strict-skip-children")
 }
 
 func TestChartVersion(t *testing.T) {

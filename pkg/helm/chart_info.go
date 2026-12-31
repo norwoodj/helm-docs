@@ -22,19 +22,21 @@ var (
 	emptyValuesDocumentRegex = regexp.MustCompile("^\uFEFF?" + yamlSpaceOrComments +
 		"---" + yamlSpaceOrComments +
 		"(\\.\\.\\." + yamlSpaceOrComments + ")?$")
-	schemaAnnotationRegex    = regexp.MustCompile(`^\s*#\s+@schema(\s|$)`)
-	ignoreAnnotationRegex    = regexp.MustCompile(`^\s*#\s*@ignored?(\s|$)`)
-	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
-	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
-	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
-	exampleValueRegex        = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
-	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
-	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
-	sectionRegex             = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
-	extraRegex               = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
-	extraContinuationRegex   = regexp.MustCompile(`^\s*# ?(.*)$`)
-	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
-	malformedExtraTagRegex   = regexp.MustCompile(`^\s*#\s+@extra\b`)
+	schemaAnnotationRegex            = regexp.MustCompile(`^\s*#\s+@schema(\s|$)`)
+	ignoreAnnotationRegex            = regexp.MustCompile(`^\s*#\s*@ignored?(\s|$)`)
+	rawDescriptionRegex              = regexp.MustCompile(`^\s*#\s+@raw`)
+	strictSkipChildrenRegex          = regexp.MustCompile(`^\s*#\s+@strict-skip-children\s*$`)
+	commentContinuationRegex         = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
+	defaultValueRegex                = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
+	exampleValueRegex                = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
+	valueTypeRegex                   = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
+	valueNotationTypeRegex           = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
+	sectionRegex                     = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
+	extraRegex                       = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
+	extraContinuationRegex           = regexp.MustCompile(`^\s*# ?(.*)$`)
+	malformedValueTagRegex           = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
+	malformedExtraTagRegex           = regexp.MustCompile(`^\s*#\s+@extra\b`)
+	malformedStrictSkipChildrenRegex = regexp.MustCompile(`^\s*#\s+@strict-skip-children(\s|$)`)
 )
 
 type ChartMetaMaintainer struct {
@@ -72,13 +74,14 @@ type ChartRequirements struct {
 }
 
 type ChartValueDescription struct {
-	Description  string
-	Default      string
-	Example      string
-	Section      string
-	ValueType    string
-	NotationType string
-	HasDefault   bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+	Description        string
+	Default            string
+	Example            string
+	Section            string
+	ValueType          string
+	NotationType       string
+	HasDefault         bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+	StrictSkipChildren bool
 }
 
 // HasExplicitDefault reports whether an explicit default value was configured,
@@ -197,12 +200,22 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	if !config.StrictMode || rootNode == nil || len(rootNode.Content) == 0 {
 		return nil
 	}
+	hasLegacySkip := false
+	if !config.SkipChildrenOfDocumentedValues {
+		for _, desc := range comments {
+			if desc.StrictSkipChildren {
+				hasLegacySkip = true
+				break
+			}
+		}
+	}
 	checker := documentationChecker{
-		comments:     comments,
-		checked:      make(map[*yaml.Node]bool),
-		completed:    make(map[*yaml.Node]bool),
-		active:       make(map[*yaml.Node]bool),
-		skipChildren: config.SkipChildrenOfDocumentedValues,
+		comments:      comments,
+		checked:       make(map[*yaml.Node]bool),
+		completed:     make(map[*yaml.Node]bool),
+		active:        make(map[*yaml.Node]bool),
+		skipChildren:  config.SkipChildrenOfDocumentedValues,
+		hasLegacySkip: hasLegacySkip,
 	}
 	checker.checkNode(rootNode.Content[0], nil, "")
 	valuesWithoutDocs := checker.missing
@@ -229,16 +242,21 @@ func hasNonEmptyDescription(desc ChartValueDescription) bool {
 	return strings.TrimSpace(desc.Description) != ""
 }
 
+func shouldSkipChildren(desc ChartValueDescription, globalSkip bool) bool {
+	return hasNonEmptyDescription(desc) && (globalSkip || desc.StrictSkipChildren)
+}
+
 // Anchors precede their aliases. Walking winning entries in YAML order checks each
 // key at its definition, or at its first visible use if the definition is hidden
 // or skipped beneath a documented value.
 type documentationChecker struct {
-	comments     map[string]ChartValueDescription
-	checked      map[*yaml.Node]bool // Mapping keys checked at their first visible use.
-	completed    map[*yaml.Node]bool // Values that need no further traversal at other paths.
-	active       map[*yaml.Node]bool // Nodes on the current recursion stack.
-	missing      []string
-	skipChildren bool
+	comments      map[string]ChartValueDescription
+	checked       map[*yaml.Node]bool // Mapping keys checked at their first visible use.
+	completed     map[*yaml.Node]bool // Values that need no further traversal at other paths.
+	active        map[*yaml.Node]bool // Nodes on the current recursion stack.
+	missing       []string
+	skipChildren  bool
+	hasLegacySkip bool
 }
 
 // checkNode returns false when a skipped subtree may need checking through
@@ -260,13 +278,15 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderP
 		complete = c.checkNode(node.Alias, path, renderPath)
 	case yaml.SequenceNode:
 		for i, child := range node.Content {
-			var childRenderPath string
-			if c.skipChildren {
-				childRenderPath = FormatNextListKeyPrefix(renderPath, i)
-				if hasNonEmptyDescription(parseNodeComment(child, false)) {
+			if c.skipChildren || strings.Contains(child.HeadComment, "@strict-skip-children") {
+				if shouldSkipChildren(parseNodeComment(child, false), c.skipChildren) {
 					continue
 				}
-				if hasNonEmptyDescription(c.comments[childRenderPath]) {
+			}
+			var childRenderPath string
+			if c.skipChildren || c.hasLegacySkip {
+				childRenderPath = FormatNextListKeyPrefix(renderPath, i)
+				if shouldSkipChildren(c.comments[childRenderPath], c.skipChildren) {
 					complete = false
 					continue
 				}
@@ -291,10 +311,13 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 	path := childPath(parentPath, entry.Key.Value)
 	pathString := strings.Join(path, ".")
 	legacyStrict, hasLegacyStrict := c.comments[pathString]
+	legacySkip := shouldSkipChildren(legacyStrict, c.skipChildren)
+	var nodeDesc ChartValueDescription
 	hasNodeDesc := false
-	if !hasLegacyStrict || (c.skipChildren && !hasNonEmptyDescription(legacyStrict)) {
+	if !hasLegacyStrict || !legacySkip {
 		// Rendering reports comment warnings, so keep the strict check silent.
-		hasNodeDesc = hasNonEmptyDescription(parseNodeComment(entry.Key, false))
+		nodeDesc = parseNodeComment(entry.Key, false)
+		hasNodeDesc = hasNonEmptyDescription(nodeDesc)
 	}
 	if !c.checked[entry.Key] {
 		c.checked[entry.Key] = true
@@ -303,11 +326,11 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 			c.missing = append(c.missing, pathString)
 		}
 	}
-	if c.skipChildren && (hasNodeDesc || hasNonEmptyDescription(legacyStrict)) {
+	if legacySkip || shouldSkipChildren(nodeDesc, c.skipChildren) {
 		return false
 	}
 	var childRenderPath string
-	if c.skipChildren {
+	if c.skipChildren || c.hasLegacySkip {
 		childRenderPath = FormatNextObjectKeyPrefix(parentRenderPath, entry.Key.Value)
 	}
 	return c.checkNode(entry.Value, path, childRenderPath)
@@ -393,7 +416,8 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 				continue
 			}
 			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
-				sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) {
+				sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) ||
+				malformedStrictSkipChildrenRegex.MatchString(currentLine) {
 				continue
 			}
 			key, _, ok := splitValueDescriptionLine(currentLine)

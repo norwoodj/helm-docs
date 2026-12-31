@@ -271,3 +271,55 @@ func TestParseCommentEmptyDefault(t *testing.T) {
 	assert.True(t, c.HasDefault)
 	assert.Empty(t, buf.String())
 }
+
+func TestParseCommentStrictSkipChildren(t *testing.T) {
+	t.Run("inline description with tag", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# -- Container liveness probe.",
+			"  #  @strict-skip-children  ",
+			"# @default -- {}",
+			"# @section -- Probes",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Container liveness probe.", c.Description)
+		assert.Equal(t, "{}", c.Default)
+		assert.Equal(t, "Probes", c.Section)
+		assert.True(t, c.StrictSkipChildren)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("legacy named description with tag", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# livenessProbe -- Container liveness probe.",
+			"# @strict-skip-children",
+		})
+		assert.Equal(t, "livenessProbe", key)
+		assert.Equal(t, "Container liveness probe.", c.Description)
+		assert.True(t, c.StrictSkipChildren)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("malformed tag warns and does not enable skipping", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- Container liveness probe.",
+			"# @strict-skip-children -- true",
+		})
+		assert.False(t, c.StrictSkipChildren)
+		assert.Contains(t, buf.String(), "Malformed @strict-skip-children annotation")
+	})
+
+	t.Run("raw block skips malformed warning", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- Raw example.",
+			"# @raw",
+			"# @strict-skip-children -- literal text",
+		})
+		assert.False(t, c.StrictSkipChildren)
+		assert.Equal(t, "Raw example.\n@strict-skip-children -- literal text", c.Description)
+		assert.Empty(t, buf.String())
+	})
+}

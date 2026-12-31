@@ -103,6 +103,7 @@ Strict mode (`-x` / `--documentation-strict-mode`) accepts both `# -- Descriptio
 - By default, `-x` checks every mapping key, including intermediate parent maps and mapping keys inside list items, even when a parent map has a comment. Strict mode skips YAML merge keys (`<<`) and checks each merged key once, at its definition or first visible use.
 - For mapping keys, strict mode uses dot-joined paths such as `ports.[0].name`, while the Values table uses `ports[0].name`. Prefer a `# -- Description` comment directly above the key when both strict validation and table rendering are required.
 - With `-x --strict-skip-children`, a nonempty description on a map, list, or list item covers its descendants. Strict mode uses Values table paths only for list items themselves, as in `# ports[0] -- Public port`. A description on the first field covers only that field and its descendants.
+- Add `# @strict-skip-children` to a documented map, list, or list item comment block to apply the same subtree coverage to that value alone under `-x`, while keeping full strict checks on other documented parents. The parent still needs a nonempty description.
 - With `-g`, only selected charts undergo strict validation. For each failure, helm-docs reports the chart path and undocumented keys, skips that chart, and returns a nonzero status after processing the others.
 - `-y` exempts exact paths and `-z` exempts regex matches. Clear both default lists with `-y= -z=`. An exact exemption excludes only the matching key. `-y a.b` matches both nested `a.b` and a literal top-level key `a.b`.
 
@@ -165,7 +166,7 @@ With `-u`, set `-c` to include parent and subcharts and select the parent with `
 | Missing `### <Title>` | Check `@extra` warnings and the `chart.extras` call in the template. |
 | Lost description or stray `@extra` text | Check blank lines and standalone blocks between keys. |
 | Leaf rows disappear | Check whether a parent gained a description. Document the desired leaves or remove the parent comment. |
-| `-x` reports a child of a documented parent | Document the child, exempt its path with `-y` or `-z`, or use `--strict-skip-children` for subtree coverage. |
+| `-x` reports a child of a documented parent | Document the child, exempt its path with `-y` or `-z`, add `# @strict-skip-children` to the parent comment, or use `--strict-skip-children` for chart-wide subtree coverage. |
 | Chart missing after a successful run | Check `-g` against `-c`, YAML parsing, and duplicate `@extra` titles. |
 | Empty README after a successful run | Check for templates containing only definitions. `--check` compares even empty output. |
 | `--check` exits `2` | Regenerate with the same flags except `--check` and `--diff`. |

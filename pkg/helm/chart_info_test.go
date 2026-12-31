@@ -677,3 +677,172 @@ worker:
 	err = helm.CheckDocumentation(info.ChartValues, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
 	assert.EqualError(t, err, "values without documentation: \napi.server.port\napi.limits\napi.limits.cpu")
 }
+
+func (suite *ChartParsingTestSuite) TestStrictSkipChildrenTag() {
+	for _, tc := range []struct {
+		name    string
+		values  string
+		missing string
+	}{
+		{
+			name: "tagged map skips children while other documented maps stay strict",
+			values: `
+# -- Gateway settings.
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  undocumentedKey: foo
+
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`,
+			missing: "gateway.undocumentedKey",
+		},
+		{
+			name: "tagged list skips children while untagged list stays strict",
+			values: `
+# -- Documented hosts list.
+# @strict-skip-children
+hosts:
+  - host: one
+    port: 80
+  - host: two
+
+# -- Other list without tag.
+otherHosts:
+  - host: three
+`,
+			missing: "otherHosts.[0].host",
+		},
+		{
+			name: "tagged inline list item skips only that item",
+			values: `
+# -- Host entries.
+hosts:
+  # -- Primary host.
+  # @strict-skip-children
+  - host: one
+    port: 80
+  # -- Secondary host.
+  - host: two
+`,
+			missing: "hosts.[1].host",
+		},
+		{
+			name: "tagged legacy map and list item",
+			values: `
+# livenessProbe -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+
+# -- Host entries.
+hosts:
+  # hosts[0] -- Primary host.
+  # @strict-skip-children
+  - host: one
+  - host: two
+`,
+			missing: "hosts.[1].host",
+		},
+		{
+			name: "tag requires nonempty description",
+			values: `
+# @strict-skip-children
+bare:
+  key: 1
+
+# --
+# @strict-skip-children
+blank:
+  key: 2
+
+# -- (object)
+# @strict-skip-children
+typedOnly:
+  key: 3
+
+# legacyBlank --
+# @strict-skip-children
+legacyBlank:
+  key: 4
+`,
+			missing: "bare\nbare.key\nblank\nblank.key\ntypedOnly\ntypedOnly.key\nlegacyBlank.key",
+		},
+		{
+			name: "tagged parent with all other keys documented passes",
+			values: `
+# -- Gateway settings.
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+`,
+		},
+	} {
+		suite.Run(tc.name, func() {
+			dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.values)
+			_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
+				StrictMode: true,
+			})
+			if tc.missing == "" {
+				suite.NoError(err)
+			} else {
+				suite.EqualError(err, "values without documentation: \n"+tc.missing)
+			}
+		})
+	}
+}
+
+func (suite *ChartParsingTestSuite) TestStrictSkipChildrenTagSharedValues() {
+	for _, tc := range []struct {
+		name         string
+		defaults     string
+		api          string
+		worker       string
+		allowedPaths []string
+		missing      string
+	}{
+		{
+			name:         "list alias",
+			defaults:     "# -- Defaults\n# @strict-skip-children\ndefaults: &hosts [{port: 80}]\n",
+			api:          "# api[0] -- API port settings\n# @strict-skip-children\napi: *hosts\n",
+			worker:       "worker: *hosts\n",
+			allowedPaths: []string{"api", "worker"},
+			missing:      "worker.[0].port",
+		},
+		{
+			name:         "merged map",
+			defaults:     "# -- Defaults\n# @strict-skip-children\ndefaults: &base {service: {port: 80}}\n",
+			api:          "# api.service -- API settings\n# @strict-skip-children\napi: {<<: *base}\n",
+			worker:       "worker: {<<: *base}\n",
+			allowedPaths: []string{"api", "worker", "worker.service"},
+			missing:      "worker.service.port",
+		},
+	} {
+		for _, order := range []struct{ name, consumers string }{
+			{"api first", tc.api + tc.worker},
+			{"worker first", tc.worker + tc.api},
+		} {
+			suite.Run(tc.name+"/"+order.name, func() {
+				dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.defaults+order.consumers)
+				_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
+					StrictMode:               true,
+					AllowedMissingValuePaths: tc.allowedPaths,
+				})
+				suite.EqualError(err, "values without documentation: \n"+tc.missing)
+			})
+		}
+	}
+}

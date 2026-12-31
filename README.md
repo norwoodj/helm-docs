@@ -697,6 +697,19 @@ The description must contain text. Empty comments, type declarations alone, and 
 still leave its children subject to checks.
 To give a child its own row in the Values table, add a `# -- Description` comment directly above the child key.
 
+To opt a single documented map, list, or list item into the same behavior without enabling `--strict-skip-children` chart-wide, add `# @strict-skip-children` to its comment block:
+
+```yaml
+# -- Container liveness probe.
+# @strict-skip-children
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: http
+```
+
+Other documented parents in the chart still require descriptions on their children under `-x`.
+
 ### Pre-commit hook
 
 To regenerate chart READMEs on commit, [install pre-commit](https://pre-commit.com/#install).
