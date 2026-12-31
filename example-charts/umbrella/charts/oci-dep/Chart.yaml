@@ -1,0 +1,4 @@
+apiVersion: v2
+name: oci-dep
+description: Vendored dependency from oci://registry.example.com/charts.
+version: "0.2.0"

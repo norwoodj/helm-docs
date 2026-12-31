@@ -1,0 +1,7 @@
+apiVersion: v2
+name: custom-template-features
+description: Rendering annotations and values with custom Markdown and HTML templates.
+version: "0.1.0"
+annotations:
+  category: Demo
+  artifacthub.io/license: Apache-2.0

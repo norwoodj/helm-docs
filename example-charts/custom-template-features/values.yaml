@@ -1,0 +1,14 @@
+# -- **Labels** applied to each `Pod`.
+# @section -- Metadata
+# @example -- {team: platform}
+labels:
+  app: demo
+  tier: api
+
+# -- Configure the [readiness probe](https://kubernetes.io/docs/concepts/workloads/pods/probes/).
+# @section -- Health
+# @notationType -- yaml
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8080

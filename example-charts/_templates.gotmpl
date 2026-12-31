@@ -13,3 +13,7 @@
 __|_____________
 ```
 {{- end }}
+
+{{- define "extra.banner" -}}
+{{- block "extra.bannerText" . }}Default banner from _templates.gotmpl{{ end -}}
+{{- end }}

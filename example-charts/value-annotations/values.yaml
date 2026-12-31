@@ -1,0 +1,45 @@
+# -- Enable verbose logging with --debug.
+# @schema
+## internal note
+debug: false
+
+# -- Number of workers, or null to use the available CPU count.
+# @type -- int
+#  @section   --   General
+# @example -- 4
+workers: null
+
+# -- (int) Maximum number of retries.
+# @type -- string
+# @section -- General
+retries: 3
+
+# -- Override the generated instance name.
+#  @default   --
+# @section -- Advanced
+instanceName: demo
+
+# -- Scale the worker timeout.
+# @notationType -- yaml
+# @section -- Advanced
+timeoutFactor: 1.0 # Keep the decimal point.
+
+# -- HTTP listener settings.
+listener:
+  # -- Address to bind.
+  host: localhost
+  # -- Port to listen on.
+  port: 8080
+
+# -- Labels passed through to the workload.
+# @strict-skip-children
+labels:
+  team: platform
+
+#  @extra   --   Comment syntax
+# The following lines are preserved in an extra section.
+# ```yaml
+# @schema
+## Literal heading
+# -- Literal description
+# ```

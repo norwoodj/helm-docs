@@ -1,0 +1,4 @@
+apiVersion: v2
+name: empty-values-comments
+description: An empty values document with an explicit end marker.
+version: "0.1.0"

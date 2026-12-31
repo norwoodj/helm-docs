@@ -1,0 +1,19 @@
+{{ define "extra.bannerText" }}Custom banner for {{ .Name }}{{ end -}}
+{{ define "chart.valueDefaultColumnRenderMd" }}{{ .MultilineDefault }}{{ end -}}
+{{ define "chart.valueDescriptionColumnRenderHtml" }}{{ default .AutoDescription .Description | toHTML }}{{ end -}}
+# {{ include "chart.name" . | upper }}
+
+{{ template "extra.banner" . }}
+
+## Annotations
+
+{{ range $key, $value := .Annotations -}}
+- {{ $key }}: {{ $value }}
+{{ end }}
+## Markdown Values
+
+{{ template "chart.valuesTableMd" . }}
+
+## HTML Values
+
+{{ template "chart.valuesTableHtml" . }}

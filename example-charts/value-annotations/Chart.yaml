@@ -1,0 +1,4 @@
+apiVersion: v2
+name: value-annotations
+description: Using comments to control types, defaults and examples in values tables.
+version: "0.1.0"
