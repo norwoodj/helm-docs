@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+go:
+  - changed-files:
+      - any-glob-to-any-file: ['cmd/**/*.go', 'pkg/**/*.go']
+
+github_actions:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/workflows/**']
+
+docker:
+  - changed-files:
+      - any-glob-to-any-file: ['Dockerfile']
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ['go.mod', 'go.sum']

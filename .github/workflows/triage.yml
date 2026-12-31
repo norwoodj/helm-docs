@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Issue and PR triage
+
+on:
+  issues:
+    types: [opened, edited]
+  # Fork PRs need a base-repository token for labels and comments. Read only
+  # metadata and trusted configuration via the API. Never check out PR code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  labels:
+    if: (github.event.issue.user.type || github.event.pull_request.user.type) != 'Bot'
+    # The file labeler writes the full label set. Serialize updates per item.
+    concurrency: labels-${{ github.event.issue.number || github.event.pull_request.number }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Classify by title
+        uses: github/issue-labeler@ccca1e16fcb66762200e616fc29b57b940c1cb67 # v3.5
+        with:
+          configuration-path: .github/issue-labeler.yml
+          enable-versioned-regex: '0'
+          include-title: '1'
+          include-body: '0'
+
+      - name: Label PRs by changed files
+        if: github.event_name == 'pull_request_target'
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+
+  welcome:
+    if: github.event.action == 'opened' && github.event.sender.type != 'Bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      # v2 and v3 can greet returning authors. See actions/first-interaction#414.
+      - name: Welcome first-time contributors
+        uses: actions/first-interaction@34f15e814fe48ac9312ccf29db4e74fa767cbab7 # v1.3.0
+        with:
+          repo-token: ${{ github.token }}
+          issue-message: |
+            Thanks for opening your first issue in helm-docs!
+
+            If you're reporting a bug, please include your helm-docs version, the command you ran,
+            a minimal chart and any custom template, and the expected and actual output.
+            Remove secrets from examples and logs before sharing them.
+          pr-message: |
+            Thanks for your first pull request to helm-docs!
+
+            Please review the [licensing and DCO requirements](https://github.com/norwoodj/helm-docs/blob/master/CONTRIBUTING.md#licensing-and-dco).
+            Confirm the Apache-2.0 license grant and copyright authorization in the **License & DCO**
+            section of your PR. Sign off each commit with `git commit -s`.

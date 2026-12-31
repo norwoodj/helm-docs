@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Each pattern matches either an issue template prefix or a conventional PR title.
+bug: '/^(?:\[Bug\]|fix(?:\([^)]+\))?!?):/i'
+enhancement: '/^(?:\[Feat\]|feat(?:\([^)]+\))?!?):/i'
+question: '/^\[Question\]:/i'
+documentation: '/^(?:\[Doc\]|docs(?:\([^)]+\))?!?):/i'

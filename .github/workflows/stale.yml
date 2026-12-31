@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Inactivity reminders
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions: {}
+
+jobs:
+  remind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Stale saves its progress in the Actions cache between runs.
+      actions: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Remind participants after 90 days of inactivity
+        uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          days-before-stale: 90
+          days-before-close: -1
+          stale-issue-message: |
+            This issue has been quiet for 90 days. If you still need help or have new information,
+            please leave an update. The issue will stay open.
+          stale-pr-message: |
+            This pull request has been quiet for 90 days. If you're waiting for a review
+            or need help with a change, please leave an update. The pull request will stay open.
