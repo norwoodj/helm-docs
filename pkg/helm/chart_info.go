@@ -235,10 +235,10 @@ func hasNonEmptyDescription(desc ChartValueDescription) bool {
 // key at its definition, or at its first visible use if the definition is hidden
 // or skipped beneath a documented value.
 func isSectionOnlyContainerValue(node *yaml.Node) bool {
-	return isSectionOnlyContainerNode(node, nil)
+	return isSectionOnlyContainerNode(node, nil, true)
 }
 
-func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool) bool {
+func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool, allowSequence bool) bool {
 	if node == nil || active[node] {
 		return false
 	}
@@ -249,11 +249,11 @@ func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool) boo
 		}
 		active[node] = true
 		defer delete(active, node)
-		return isSectionOnlyContainerNode(node.Alias, active)
+		return isSectionOnlyContainerNode(node.Alias, active, allowSequence)
 	case yaml.MappingNode:
 		return len(MappingEntries(node)) > 0
 	case yaml.SequenceNode:
-		if len(node.Content) == 0 {
+		if !allowSequence || len(node.Content) == 0 {
 			return false
 		}
 		if active == nil {
@@ -262,7 +262,7 @@ func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool) boo
 		active[node] = true
 		defer delete(active, node)
 		for _, child := range node.Content {
-			if !isSectionOnlyContainerNode(child, active) {
+			if !isSectionOnlyContainerNode(child, active, false) {
 				return false
 			}
 		}

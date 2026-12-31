@@ -800,3 +800,41 @@ func TestInvalidTemplateDelimiters(t *testing.T) {
 		require.ErrorContains(t, cmd.Execute(), "--template-left-delimiter and --template-right-delimiter")
 	}
 }
+
+func runReviewRegressionFixture(t *testing.T, values string, args ...string) (string, error) {
+	t.Helper()
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs(append([]string{"-c", root}, args...))
+	if err := cmd.Execute(); err != nil {
+		return "", err
+	}
+	doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+	require.NoError(t, err)
+	return string(doc), nil
+}
+
+func TestSectionOnlyDirectListOfMaps(t *testing.T) {
+	for _, tc := range []struct{ name, values, missing string }{
+		{"nested_list", "# @section -- Hosts\nhosts:\n  -\n    -\n      # -- Hostname.\n      name: example.com\n", "hosts"},
+		{"aliased_nested_list", "# @ignore\nbase: &base\n  -\n    # -- Hostname.\n    name: example.com\n# @section -- Hosts\nhosts:\n  - *base\n", "hosts"},
+		{"direct_list", "# @section -- Hosts\nhosts:\n  -\n    # -- Hostname.\n    name: example.com\n", ""},
+		{"alias_of_list", "# @ignore\nbase: &base\n  -\n    # -- Hostname.\n    name: example.com\n# @section -- Hosts\nhosts: *base\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := runReviewRegressionFixture(t, tc.values, "-x", "--inherit-sections")
+			if tc.missing != "" {
+				require.ErrorContains(t, err, "values without documentation: \n"+tc.missing)
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, doc, "| hosts[0].name |")
+			require.NotContains(t, doc, "| hosts |")
+		})
+	}
+}
