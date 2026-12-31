@@ -19,6 +19,12 @@ fmt:
 test:
 	go test -v ./...
 
+.PHONY: test-ecosystem
+test-ecosystem:
+	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		go build -buildvcs=false -o "$$tmp/helm-docs" ./cmd/helm-docs; \
+		go run ./test/ecosystem --candidate "$$tmp/helm-docs" $(ECOSYSTEM_ARGS)
+
 .PHONY: gosec
 gosec:
 	go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -exclude G304 ./...
@@ -41,6 +47,7 @@ help:
 	@echo "  install      - Install the helm-docs binary"
 	@echo "  fmt          - Format Go code"
 	@echo "  test         - Run tests"
+	@echo "  test-ecosystem - Run online checks against pinned public charts (ECOSYSTEM_ARGS)"
 	@echo "  gosec        - Run security scan with gosec"
 	@echo "  lint         - Run all linters (fmt, gosec)"
 	@echo "  clean        - Clean build artifacts"
