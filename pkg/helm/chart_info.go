@@ -115,6 +115,7 @@ type ChartValuesDocumentationParsingConfig struct {
 	AllowedMissingValuePaths       []string
 	AllowedMissingValueRegexps     []*regexp.Regexp
 	SkipChildrenOfDocumentedValues bool
+	AllowSectionOnlyContainers     bool
 }
 
 func requirementKey(requirement ChartRequirementsItem) string {
@@ -211,11 +212,12 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 		return nil
 	}
 	checker := documentationChecker{
-		comments:     comments,
-		checked:      make(map[*yaml.Node]bool),
-		completed:    make(map[*yaml.Node]bool),
-		active:       make(map[*yaml.Node]bool),
-		skipChildren: config.SkipChildrenOfDocumentedValues,
+		comments:                   comments,
+		checked:                    make(map[*yaml.Node]bool),
+		completed:                  make(map[*yaml.Node]bool),
+		active:                     make(map[*yaml.Node]bool),
+		skipChildren:               config.SkipChildrenOfDocumentedValues,
+		allowSectionOnlyContainers: config.AllowSectionOnlyContainers,
 	}
 	checker.checkNode(rootNode.Content[0], nil, "")
 	valuesWithoutDocs := checker.missing
@@ -245,13 +247,52 @@ func hasNonEmptyDescription(desc ChartValueDescription) bool {
 // Anchors precede their aliases. Walking winning entries in YAML order checks each
 // key at its definition, or at its first visible use if the definition is hidden
 // or skipped beneath a documented value.
+func isSectionOnlyContainerValue(node *yaml.Node) bool {
+	return isSectionOnlyContainerNode(node, nil, true)
+}
+
+func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool, allowSequence bool) bool {
+	if node == nil || active[node] {
+		return false
+	}
+	switch node.Kind {
+	case yaml.AliasNode:
+		if active == nil {
+			active = make(map[*yaml.Node]bool)
+		}
+		active[node] = true
+		defer delete(active, node)
+		return isSectionOnlyContainerNode(node.Alias, active, allowSequence)
+	case yaml.MappingNode:
+		return len(MappingEntries(node)) > 0
+	case yaml.SequenceNode:
+		if !allowSequence || len(node.Content) == 0 {
+			return false
+		}
+		if active == nil {
+			active = make(map[*yaml.Node]bool)
+		}
+		active[node] = true
+		defer delete(active, node)
+		for _, child := range node.Content {
+			if !isSectionOnlyContainerNode(child, active, false) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 type documentationChecker struct {
-	comments     map[string]ChartValueDescription
-	checked      map[*yaml.Node]bool // Mapping keys checked at their first visible use.
-	completed    map[*yaml.Node]bool // Values that need no further traversal at other paths.
-	active       map[*yaml.Node]bool // Nodes on the current recursion stack.
-	missing      []string
-	skipChildren bool
+	comments                   map[string]ChartValueDescription
+	checked                    map[*yaml.Node]bool // Mapping keys checked at their first visible use.
+	completed                  map[*yaml.Node]bool // Values that need no further traversal at other paths.
+	active                     map[*yaml.Node]bool // Nodes on the current recursion stack.
+	missing                    []string
+	skipChildren               bool
+	allowSectionOnlyContainers bool
 }
 
 // checkNode returns false when a skipped subtree may need checking through
@@ -311,8 +352,10 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 	}
 	if !c.checked[entry.Key] {
 		c.checked[entry.Key] = true
+		hasSectionOnlyContainer := c.allowSectionOnlyContainers && !hasLegacyStrict && !hasNodeDesc &&
+			ParseStandaloneSection(entry.Key) != "" && isSectionOnlyContainerValue(entry.Value)
 		// An empty legacy comment still satisfies the key itself.
-		if !hasLegacyStrict && !hasNodeDesc {
+		if !hasLegacyStrict && !hasNodeDesc && !hasSectionOnlyContainer {
 			c.missing = append(c.missing, pathString)
 		}
 	}
