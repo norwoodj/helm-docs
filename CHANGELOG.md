@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixes
+
+- Show the Example column only in values sections that have an example in Markdown and HTML tables ([#466](https://github.com/norwoodj/helm-docs/issues/466)).
+
 ## 1.17.0-rc2 (2026-12-30)
 
 Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc2) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0-rc2)
