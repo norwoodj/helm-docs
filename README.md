@@ -156,7 +156,7 @@ sha256sum "$file" | grep -Fx -f - checksums.txt &&
 ### Running the binary directly
 
 Run `helm-docs` to generate READMEs for charts in the current directory and its subdirectories.
-The search skips library charts without `values.yaml`.
+Automatic discovery skips charts that lack the default `values.yaml` file, such as library charts or CRD-only subcharts.
 
 helm-docs reads chart metadata from `Chart.yaml` and infers types and defaults from `values.yaml`.
 For dependencies, it reads `Chart.yaml` for v2 charts and `requirements.yaml` for v1 charts.
@@ -185,7 +185,7 @@ For example, `HELM_DOCS_CHART_SEARCH_ROOT=charts` sets `--chart-search-root` to 
 
 **Unreleased** · If CI overrides the chart version with `helm package --version`, pass the same version to `helm-docs --chart-version`.
 This updates the version badge and `.Version` in custom templates without editing `Chart.yaml`.
-Specify a valid semantic version. If the search finds multiple charts, use `-g` to select exactly one.
+Specify a valid semantic version. If automatic discovery finds multiple charts, use `-g` to select exactly one.
 
 ```bash
 helm-docs -g charts/myapp --chart-version 0.5.3
@@ -660,7 +660,7 @@ If a write to stdout returns an error, helm-docs stops writing diffs and exits w
 | `2` | At least one file is missing or outdated. |
 | `1` | An error occurred, such as a missing `-g` target or a validation failure. Errors take precedence over differences. |
 
-Automatic discovery skips library charts without `values.yaml`. Selecting such a chart with `-g` causes an error,
+Automatic discovery skips charts without the default `values.yaml`. Selecting such a chart with `-g` causes an error,
 as does specifying a missing file with `-f`. Use `--check` and `--dry-run` separately.
 
 As with [normal generation](#running-the-binary-directly), include the search root in the `-g` path.

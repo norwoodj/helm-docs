@@ -139,7 +139,7 @@ Run `helm-docs --help` for the installed version's flags and defaults. Configura
 
 ### Checking and versioning documentation
 
-- `--check` compares each chart's `README.md` or the file set by `-o`. Discovery skips library charts missing the default `values.yaml`. Selecting one explicitly with `-g` fails.
+- `--check` compares each chart's `README.md` or the file set by `-o`. Discovery skips charts missing the default `values.yaml`. Selecting one explicitly with `-g` fails.
 - `--diff` requires `--check`. Diff paths are relative to `-c`. It rejects outputs outside that root and refuses to emit a diff for a path shared by multiple selected charts.
 - `--chart-version` requires a valid semantic version and exactly one selected chart. It changes the badge and `.Version` in generated docs without editing `Chart.yaml`.
 - `--skip-footer-version` keeps the project link and omits the version number. `--skip-version-footer` takes precedence in the default template and hides the entire footer.

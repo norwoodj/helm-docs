@@ -458,13 +458,17 @@ dependencies:
 {{ template "chart.versionBadge" . }}`
 	require.NoError(t, os.WriteFile(filepath.Join(root, "README.md.gotmpl"), []byte(template), 0o644))
 
-	run := func(args ...string) error {
+	runFrom := func(searchRoot string, args ...string) error {
 		t.Helper()
 		defer viper.Reset()
 		cmd, err := newHelmDocsCommand(helmDocs)
 		require.NoError(t, err)
-		cmd.SetArgs(append([]string{"-c", root}, args...))
+		cmd.SetArgs(append([]string{"-c", searchRoot}, args...))
 		return cmd.Execute()
+	}
+	run := func(args ...string) error {
+		t.Helper()
+		return runFrom(root, args...)
 	}
 	require.ErrorContains(t, run("--chart-version", "0.5.3"), "got 2")
 	require.ErrorContains(t, run("--chart-version", "0.5.3", "-g", root+",missing"), "chart not found")
@@ -486,6 +490,14 @@ dependencies:
 	source, err := os.ReadFile(chart)
 	require.NoError(t, err)
 	require.Equal(t, metadata, string(source))
+
+	require.NoError(t, os.Remove(filepath.Join(child, "values.yaml")))
+	require.NoError(t, run("--chart-version", "0.5.3"))
+	doc, err = os.ReadFile(readme)
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "0.5.3 / 3.0.0 / 1.x")
+	require.NoFileExists(t, filepath.Join(child, "README.md"))
+	require.ErrorContains(t, runFrom(child, "--chart-version", "0.5.3"), "got 0")
 }
 
 var versionCases = []struct {
@@ -580,12 +592,28 @@ func TestCheck(t *testing.T) {
 		return runCheckCommand(t, root, want, &stdout, args...)
 	}
 
+	standalone := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(standalone, "Chart.yaml"), []byte("apiVersion: v2\nname: a\nversion: 0.1.0\n"), 0o644))
+	runCheckCommand(t, standalone, 0, &stdout)
+	require.NoFileExists(t, filepath.Join(standalone, "README.md"))
+	stdout.Reset()
+	runCheckCommand(t, standalone, 0, &stdout, "--check")
+	require.Empty(t, stdout.String())
+	require.Contains(t, runCheckCommand(t, standalone, 1, &stdout, "--check", "-g", standalone), "values.yaml")
+	require.Contains(t, runCheckCommand(t, standalone, 1, &stdout, "--check", "-f", "custom.yaml"), "custom.yaml")
+
 	run(0, "-o", "docs.md")
 	library := filepath.Join(root, "library")
 	require.NoError(t, os.CopyFS(library, os.DirFS("../../example-charts/umbrella/charts/library")))
+	crds := filepath.Join(first, "charts", "crds")
+	require.NoError(t, os.MkdirAll(crds, 0o755))
+	chart := filepath.Join(crds, "Chart.yaml")
+	require.NoError(t, os.WriteFile(chart, []byte("apiVersion: v2\nname: crds\nversion: 0.1.0\n"), 0o644))
 	run(0, "--check", "-o", "docs.md")
+	require.Empty(t, stdout.String())
 	run(0, "--check", "--diff", "-o", "docs.md")
 	require.Empty(t, stdout.String())
+	require.Contains(t, run(1, "--check", "-g", crds), filepath.Join(crds, "values.yaml"))
 	require.Contains(t, run(1, "--check", "-g", library), filepath.Join(library, "values.yaml"))
 	require.Contains(t, run(1, "--check", "-f", "custom.yaml"), filepath.Join(library, "custom.yaml"))
 
@@ -630,6 +658,9 @@ func TestCheck(t *testing.T) {
 	require.Contains(t, run(1, "--check", "-g", second), second)
 	require.Contains(t, run(1, "--check", "-g", first, "-x"), "values without documentation")
 	require.Contains(t, run(1, "--check", "-g", first+",absent"), "absent")
+
+	require.NoError(t, os.WriteFile(chart, []byte("bad: ["), 0o644))
+	require.Contains(t, runCheckCommand(t, crds, 1, &stdout, "--check"), "parsing chart "+crds)
 }
 
 func TestDiffRequiresCheck(t *testing.T) {
