@@ -10,6 +10,7 @@
 ### Fixes
 
 - Show the Example column only in values sections that have an example in Markdown and HTML tables ([#466](https://github.com/norwoodj/helm-docs/issues/466)).
+- Like normal generation, `--check` and `--chart-version` now skip charts without the default `values.yaml` during automatic discovery. Explicitly selecting such a chart with `-g` or specifying a missing file with `-f` still causes an error ([#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891), [#437](https://github.com/norwoodj/helm-docs/pull/437)).
 
 ## 1.17.0-rc2 (2026-12-30)
 

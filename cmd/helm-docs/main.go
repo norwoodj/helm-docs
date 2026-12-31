@@ -81,9 +81,9 @@ func getDocumentationParsingConfigFromArgs() (helm.ChartValuesDocumentationParsi
 	}, nil
 }
 
-func missingDefaultLibraryValues(info helm.ChartDocumentationInfo, err error) bool {
+func missingDefaultValues(info helm.ChartDocumentationInfo, err error) bool {
 	var pathErr *os.PathError
-	return info.Type == "library" && viper.GetString("values-file") == "values.yaml" &&
+	return viper.GetString("values-file") == "values.yaml" &&
 		errors.Is(err, os.ErrNotExist) && errors.As(err, &pathErr) &&
 		pathErr.Path == filepath.Join(info.ChartDirectory, "values.yaml")
 }
@@ -130,7 +130,7 @@ func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (
 		defer documentationInfoByChartPathMu.Unlock()
 		if err != nil {
 			_, requested := checkErrors[chartPath]
-			if requireValidTargets && (requested || (len(selected) == 0 && !missingDefaultLibraryValues(info, err))) {
+			if requireValidTargets && (requested || (len(selected) == 0 && !missingDefaultValues(info, err))) {
 				checkErrors[chartPath] = fmt.Errorf("parsing chart %s: %w", chartPath, err)
 				return
 			}
