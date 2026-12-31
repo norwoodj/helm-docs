@@ -64,16 +64,7 @@ func parseNilValueType(key string, description helm.ChartValueDescription, autoD
 		description.Description = autoDescription.Description
 	}
 
-	var t string
-	if description.ValueType != "" {
-		t = description.ValueType
-	} else if autoDescription.ValueType != "" {
-		// Use whatever the type recognized by autoDescription parser
-		t = autoDescription.ValueType
-	} else {
-		t = stringType
-	}
-
+	t := cmp.Or(description.PreferredValueType(autoDescription), stringType)
 	// only set description.Default if no fallback (autoDescription.Default) is available
 	isDefaultGenerated := !description.HasExplicitDefault() && !autoDescription.HasExplicitDefault()
 	if isDefaultGenerated {
@@ -182,16 +173,7 @@ func createValueRow(
 
 	defaultValue := description.Default
 	notationType := autoDescription.NotationType
-	defaultType := getTypeName(value)
-	if description.ValueType != "" {
-		defaultType = description.ValueType
-	} else if autoDescription.ValueType != "" {
-		defaultType = autoDescription.ValueType
-	} else if notationType != "" {
-		// If nothing can be inferred then infer from notationType
-		defaultType = notationType
-	}
-
+	defaultType := cmp.Or(description.PreferredValueType(autoDescription), notationType, getTypeName(value))
 	hasDefault := description.HasExplicitDefault() || autoDescription.HasExplicitDefault()
 	isDefaultGenerated := !hasDefault && notationType == ""
 	if isDefaultGenerated {

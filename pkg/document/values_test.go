@@ -2174,3 +2174,93 @@ gateway:
 	require.True(t, requireRow(filtered, "gateway").IsDefaultGenerated)
 	require.NotContains(t, filtered, "gateway.mode")
 }
+
+func TestStandaloneTypeTag(t *testing.T) {
+	helmValues := parseYamlValues(`
+service:
+  # -- Fixed NodePort number.
+  # @type -- int
+  nodePort: null
+
+  # -- CSV list rendered with default JSON formatting.
+  # @type -- list/csv
+  tags: alpha,beta
+
+  # -- (string/custom) Inline wins over @type and @notationType.
+  # @type -- int
+  # @notationType -- yaml
+  inlineWins: 80
+
+  # -- @type overrides @notationType while keeping notation formatting.
+  # @type -- int
+  # @notationType -- yaml
+  tagWinsOverNotation: 80
+
+  # -- @notationType fallback when neither inline type nor @type is set.
+  # @notationType -- yaml
+  notationFallback: 80
+
+  # -- Structured object with @type preserves generated JSON default.
+  # @type -- object/config
+  config:
+    enabled: true
+`)
+
+	rows, err := getSortedValuesTableRows(helmValues, make(map[string]helm.ChartValueDescription))
+	assert.NoError(t, err)
+
+	byKey := make(map[string]valueRow, len(rows))
+	for _, r := range rows {
+		byKey[r.Key] = r
+	}
+
+	if assert.Contains(t, byKey, "service.nodePort") {
+		r := byKey["service.nodePort"]
+		assert.Equal(t, "int", r.Type)
+		assert.Equal(t, "`nil`", r.Default)
+		assert.Equal(t, "", r.NotationType)
+		assert.True(t, r.IsDefaultGenerated)
+		assert.Equal(t, "Fixed NodePort number.", r.AutoDescription)
+	}
+
+	if assert.Contains(t, byKey, "service.tags") {
+		r := byKey["service.tags"]
+		assert.Equal(t, "list/csv", r.Type)
+		assert.Equal(t, "`\"alpha,beta\"`", r.Default)
+		assert.Equal(t, "", r.NotationType)
+		assert.True(t, r.IsDefaultGenerated)
+		assert.Equal(t, "CSV list rendered with default JSON formatting.", r.AutoDescription)
+	}
+
+	if assert.Contains(t, byKey, "service.inlineWins") {
+		r := byKey["service.inlineWins"]
+		assert.Equal(t, "string/custom", r.Type)
+		assert.Equal(t, "yaml", r.NotationType)
+		assert.Equal(t, "80", r.Default)
+		assert.False(t, r.IsDefaultGenerated)
+	}
+
+	if assert.Contains(t, byKey, "service.tagWinsOverNotation") {
+		r := byKey["service.tagWinsOverNotation"]
+		assert.Equal(t, "int", r.Type)
+		assert.Equal(t, "yaml", r.NotationType)
+		assert.Equal(t, "80", r.Default)
+		assert.False(t, r.IsDefaultGenerated)
+	}
+
+	if assert.Contains(t, byKey, "service.notationFallback") {
+		r := byKey["service.notationFallback"]
+		assert.Equal(t, "yaml", r.Type)
+		assert.Equal(t, "yaml", r.NotationType)
+		assert.Equal(t, "80", r.Default)
+		assert.False(t, r.IsDefaultGenerated)
+	}
+
+	if assert.Contains(t, byKey, "service.config") {
+		r := byKey["service.config"]
+		assert.Equal(t, "object/config", r.Type)
+		assert.Equal(t, "`{\"enabled\":true}`", r.Default)
+		assert.Equal(t, "", r.NotationType)
+		assert.True(t, r.IsDefaultGenerated)
+	}
+}

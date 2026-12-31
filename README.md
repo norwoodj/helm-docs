@@ -346,6 +346,18 @@ controller:
   image:
 ```
 
+**Unreleased** · You can also declare an explicit type with a standalone `# @type -- <type>` metadata tag after `# --` (or a legacy `# key --` comment).
+This sets the `Type` column in Markdown and HTML tables without altering how `Default` is formatted or adding a `(type)` prefix to the description text:
+
+```yaml
+service:
+  # -- Fixed NodePort number.
+  # @type -- int
+  nodePort: null
+```
+
+When multiple type annotations appear on the same key, `# -- (type)` takes precedence over `# @type --`, which takes precedence over `# @notationType --`.
+
 <a id="default-valuescolumn"></a>
 
 ### Default values
@@ -426,6 +438,7 @@ ingressClass: nginx
 
 **Unreleased** · With `--inherit-sections`, children and list items inherit the nearest parent section unless they specify their own `@section`.
 To group children without adding a parent row, place just `# @section -- Networking` above the map or list.
+Under strict mode (`-x --inherit-sections`), section-only non-empty maps and lists of maps are accepted without emitting a parent row while every child key is still checked.
 
 Once any value declares a section, unsectioned values appear under `### Other Values` after all named sections.
 
@@ -688,6 +701,9 @@ The default patterns for `-z` are `.*service\.type`, `.*image\.repository`, and 
 An exact `-y` match exempts only that key. Its children still need descriptions.
 Strict mode uses dots as path separators, so `-y a.b` matches both a nested key and a top-level key named `a.b`.
 
+With `helm-docs -x --inherit-sections`, a section-only `# @section -- <Name>` comment (without `# --`) on a non-empty map or list of maps satisfies strict mode for that container without emitting a parent row, while still checking every child key.
+Scalar lists, empty `{}` / `[]`, and scalar values still require descriptions.
+
 Use `helm-docs -x --strict-skip-children` to let a description on a map, list, or list item cover all keys beneath it.
 For example, this description covers the database subchart's overrides, including `database.storage.size`.
 
@@ -875,7 +891,7 @@ Inside `{{ range .Values }}`, the [table templates](./pkg/document/template.go) 
 | Field | Meaning |
 | --- | --- |
 | `.Key` | Full path of the value in `values.yaml`. |
-| `.Type` | Inferred YAML type, or the type specified by `# -- (mytype)`. |
+| `.Type` | Inferred YAML type, or the type specified by `# -- (mytype)` or `# @type -- mytype` (**Unreleased**). |
 | `.NotationType` | Rendering hint from `# @notationType -- yaml` (in `# --` comments). |
 | `.Default`, `.AutoDefault` | Displayed default, including any `@default` override. Use `{{ default .AutoDefault .Default }}` to handle both comment styles. |
 | `.Example` | Sample or accepted values from `@example` (**Unreleased**). |

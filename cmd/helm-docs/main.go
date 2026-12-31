@@ -77,6 +77,7 @@ func getDocumentationParsingConfigFromArgs() (helm.ChartValuesDocumentationParsi
 		AllowedMissingValuePaths:       viper.GetStringSlice("documentation-strict-ignore-absent"),
 		AllowedMissingValueRegexps:     regexps,
 		SkipChildrenOfDocumentedValues: viper.GetBool("strict-skip-children"),
+		AllowSectionOnlyContainers:     viper.GetBool("inherit-sections"),
 	}, nil
 }
 

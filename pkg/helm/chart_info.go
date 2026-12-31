@@ -30,11 +30,13 @@ var (
 	defaultValueRegex                = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
 	exampleValueRegex                = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
 	valueTypeRegex                   = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
+	valueTypeTagRegex                = regexp.MustCompile(`^\s*#\s+@type\s+--\s+(\S.*?)\s*$`)
 	valueNotationTypeRegex           = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
 	sectionRegex                     = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
 	extraRegex                       = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
 	extraContinuationRegex           = regexp.MustCompile(`^\s*# ?(.*)$`)
 	malformedValueTagRegex           = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
+	malformedValueTypeTagRegex       = regexp.MustCompile(`^\s*#\s+@(type)(\s|$)`)
 	malformedExtraTagRegex           = regexp.MustCompile(`^\s*#\s+@extra\b`)
 	malformedStrictSkipChildrenRegex = regexp.MustCompile(`^\s*#\s+@strict-skip-children(\s|$)`)
 )
@@ -79,10 +81,21 @@ type ChartValueDescription struct {
 	Example            string
 	Section            string
 	ValueType          string
+	valueTypeFromTag   bool
 	NotationType       string
 	HasDefault         bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
 	StrictSkipChildren bool
 	legacyStrictSkips  *legacyStrictSkipBindings
+}
+
+// PreferredValueType resolves explicit types across comment styles.
+// Inline types outrank standalone @type tags. The receiver retains
+// precedence when both descriptions specify the same annotation kind.
+func (c ChartValueDescription) PreferredValueType(fallback ChartValueDescription) string {
+	if c.ValueType == "" || (c.valueTypeFromTag && fallback.ValueType != "" && !fallback.valueTypeFromTag) {
+		return fallback.ValueType
+	}
+	return c.ValueType
 }
 
 // HasExplicitDefault reports whether an explicit default value was configured,
@@ -106,6 +119,7 @@ type ChartValuesDocumentationParsingConfig struct {
 	AllowedMissingValuePaths       []string
 	AllowedMissingValueRegexps     []*regexp.Regexp
 	SkipChildrenOfDocumentedValues bool
+	AllowSectionOnlyContainers     bool
 }
 
 func requirementKey(requirement ChartRequirementsItem) string {
@@ -196,12 +210,13 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 		return nil
 	}
 	checker := documentationChecker{
-		comments:     comments,
-		checked:      make(map[*yaml.Node]bool),
-		completed:    make(map[*yaml.Node]bool),
-		active:       make(map[*yaml.Node]bool),
-		skipChildren: config.SkipChildrenOfDocumentedValues,
-		legacySkips:  legacyBindingsForDocumentation(rootNode, comments),
+		comments:                   comments,
+		checked:                    make(map[*yaml.Node]bool),
+		completed:                  make(map[*yaml.Node]bool),
+		active:                     make(map[*yaml.Node]bool),
+		skipChildren:               config.SkipChildrenOfDocumentedValues,
+		allowSectionOnlyContainers: config.AllowSectionOnlyContainers,
+		legacySkips:                legacyBindingsForDocumentation(rootNode, comments),
 	}
 	checker.checkNode(rootNode.Content[0], nil, "", "")
 	valuesWithoutDocs := checker.missing
@@ -242,14 +257,53 @@ func formatNextStrictListPath(prefix string, index int) string {
 // Anchors precede their aliases. Walking winning entries in YAML order checks each
 // key at its definition, or at its first visible use if the definition is hidden
 // or skipped beneath a documented value.
+func isSectionOnlyContainerValue(node *yaml.Node) bool {
+	return isSectionOnlyContainerNode(node, nil, true)
+}
+
+func isSectionOnlyContainerNode(node *yaml.Node, active map[*yaml.Node]bool, allowSequence bool) bool {
+	if node == nil || active[node] {
+		return false
+	}
+	switch node.Kind {
+	case yaml.AliasNode:
+		if active == nil {
+			active = make(map[*yaml.Node]bool)
+		}
+		active[node] = true
+		defer delete(active, node)
+		return isSectionOnlyContainerNode(node.Alias, active, allowSequence)
+	case yaml.MappingNode:
+		return len(MappingEntries(node)) > 0
+	case yaml.SequenceNode:
+		if !allowSequence || len(node.Content) == 0 {
+			return false
+		}
+		if active == nil {
+			active = make(map[*yaml.Node]bool)
+		}
+		active[node] = true
+		defer delete(active, node)
+		for _, child := range node.Content {
+			if !isSectionOnlyContainerNode(child, active, false) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 type documentationChecker struct {
-	comments     map[string]ChartValueDescription
-	checked      map[*yaml.Node]bool // Mapping keys checked at their first visible use.
-	completed    map[*yaml.Node]bool // Values that need no further traversal at other paths.
-	active       map[*yaml.Node]bool // Nodes on the current recursion stack.
-	missing      []string
-	skipChildren bool
-	legacySkips  legacyStrictSkipBindings
+	comments                   map[string]ChartValueDescription
+	checked                    map[*yaml.Node]bool // Mapping keys checked at their first visible use.
+	completed                  map[*yaml.Node]bool // Values that need no further traversal at other paths.
+	active                     map[*yaml.Node]bool // Nodes on the current recursion stack.
+	missing                    []string
+	skipChildren               bool
+	allowSectionOnlyContainers bool
+	legacySkips                legacyStrictSkipBindings
 }
 
 // checkNode returns false when a skipped subtree may need checking through
@@ -320,8 +374,10 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 	}
 	if !c.checked[entry.Key] {
 		c.checked[entry.Key] = true
+		hasSectionOnlyContainer := c.allowSectionOnlyContainers && !hasLegacyStrict && !hasNodeDesc &&
+			ParseStandaloneSection(entry.Key) != "" && isSectionOnlyContainerValue(entry.Value)
 		// An empty legacy comment still satisfies the key itself.
-		if !hasLegacyStrict && !hasNodeDesc && !legacySkip {
+		if !hasLegacyStrict && !hasNodeDesc && !legacySkip && !hasSectionOnlyContainer {
 			c.missing = append(c.missing, pathString)
 		}
 	}
@@ -413,7 +469,8 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 				continue
 			}
 			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
-				sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) ||
+				sectionRegex.MatchString(currentLine) || valueTypeTagRegex.MatchString(currentLine) ||
+				valueNotationTypeRegex.MatchString(currentLine) || malformedValueTypeTagRegex.MatchString(currentLine) ||
 				malformedStrictSkipChildrenRegex.MatchString(currentLine) {
 				continue
 			}
