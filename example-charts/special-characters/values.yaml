@@ -23,3 +23,6 @@ htmlSnippets:
   # htmlSnippets.three -- Another description
   # @default -- `"<html><head></head></html>"`
   three: ""
+
+# -- (string|nil) Match requests to the api|web services.
+"api|web": "api|web"

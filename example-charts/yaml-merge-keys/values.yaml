@@ -1,0 +1,27 @@
+# @ignore
+baseDefaults: &baseDefaults
+  # -- Number of replicas.
+  replicas: 2
+  # -- HTTP port.
+  port: 8080
+
+# @ignore
+extraDefaults: &extraDefaults
+  # -- Fallback HTTP port.
+  port: 9090
+  # -- Enable metrics.
+  metrics: true
+
+# -- Public listener using the base defaults.
+public:
+  <<: *baseDefaults
+
+# -- Fallback listener using only the extra defaults.
+fallback:
+  <<: *extraDefaults
+
+# -- Internal listener with extra settings and a local replica count.
+internal:
+  <<: [*baseDefaults, *extraDefaults]
+  # -- Number of internal replicas.
+  replicas: 1

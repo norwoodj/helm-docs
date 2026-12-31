@@ -1,0 +1,4 @@
+apiVersion: v2
+name: yaml-merge-keys
+description: Local keys override merged keys. Earlier anchors win in a merge list.
+version: "0.1.0"

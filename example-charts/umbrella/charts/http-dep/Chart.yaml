@@ -1,0 +1,4 @@
+apiVersion: v2
+name: http-dep
+description: Vendored dependency from https://charts.example.com.
+version: "0.1.5"

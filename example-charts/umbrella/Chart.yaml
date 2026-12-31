@@ -12,3 +12,11 @@ dependencies:
     version: 0.1.0
   - name: library
     version: 0.1.0
+  - name: oci-dep
+    repository: oci://registry.example.com/charts
+    version: ">=0.1.0 <1.0.0"
+    condition: oci-dep.enabled
+  - name: http-dep
+    repository: https://charts.example.com
+    version: "^0.1.0"
+    condition: http-dep.enabled
