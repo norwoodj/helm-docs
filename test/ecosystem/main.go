@@ -151,10 +151,8 @@ func run(ctx context.Context, cfg Config) (*Report, error) {
 			}
 		}(runDir)
 	}
-	for _, sub := range []string{"logs", "diffs"} {
-		if err = os.MkdirAll(filepath.Join(cfg.OutputDir, sub), 0o750); err != nil {
-			return nil, err
-		}
+	if err = os.MkdirAll(cfg.OutputDir, 0o750); err != nil {
+		return nil, err
 	}
 	output, err := filepath.EvalSymlinks(cfg.OutputDir)
 	if err != nil {
@@ -167,6 +165,9 @@ func run(ctx context.Context, cfg Config) (*Report, error) {
 	rel, err := filepath.Rel(runDir, output)
 	if err != nil || filepath.IsLocal(rel) {
 		return nil, fmt.Errorf("output directory must be outside %s", runDir)
+	}
+	if err = prepareOutputDir(cfg.OutputDir); err != nil {
+		return nil, err
 	}
 	report := &Report{Versions: cfg.Versions, ManifestPath: cfg.ManifestPath, StartedAt: time.Now().UTC(), Passed: true}
 	for _, entry := range entries {

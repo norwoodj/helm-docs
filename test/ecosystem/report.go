@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -14,6 +15,44 @@ import (
 	"strings"
 	"time"
 )
+
+func prepareOutputDir(dir string) error {
+	for _, name := range []string{"results.json", "summary.md"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	for _, sub := range []struct {
+		dir      string
+		suffixes []string
+	}{
+		{"logs", []string{".stdout.log", ".stderr.log"}},
+		{"diffs", []string{".patch"}},
+	} {
+		subdir := filepath.Join(dir, sub.dir)
+		if err := os.MkdirAll(subdir, 0o750); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(subdir)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if !entry.Type().IsRegular() {
+				continue
+			}
+			for _, suffix := range sub.suffixes {
+				if strings.HasSuffix(entry.Name(), suffix) {
+					if err := os.Remove(filepath.Join(subdir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+						return err
+					}
+					break
+				}
+			}
+		}
+	}
+	return nil
+}
 
 type Report struct {
 	Versions
