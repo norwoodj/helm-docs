@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Features
+
+- Add `--omit-parent-defaults` to omit generated defaults for documented maps and lists when each direct child has its own row ([#463](https://github.com/norwoodj/helm-docs/issues/463)).
+
 ### Fixes
 
 - Show the Example column only in values sections that have an example in Markdown and HTML tables ([#466](https://github.com/norwoodj/helm-docs/issues/466)).

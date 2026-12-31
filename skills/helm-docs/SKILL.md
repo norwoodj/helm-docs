@@ -57,6 +57,7 @@ extraVolumes:
 Write metadata as `# @tag -- value`. Whitespace around the tag and `--` is flexible. Malformed tags trigger warnings and can leak into `Description` or be ignored when standalone. Only `@default` accepts an empty value.
 
 - Put `# @default -- <value>` after the description to override `Default`. Use `# @default --` for a blank cell where supported (through `v1.17.0-rc1` this triggers a warning). Markdown renders the override as written. The built-in HTML renderer parses backtick-wrapped defaults as JSON, so leave prose unquoted to avoid `null`.
+  - Use `--omit-parent-defaults` to omit generated JSON defaults for documented maps and lists when each direct child has its own row. Explicit `@default` overrides and `@notationType` values are preserved.
 - `# @example -- <text>` adds a single-line example after a value description. The Example column appears when at least one displayed value has an example. Sectioned tables decide this per section, including **Other Values**.
 - `# @section -- <Section Name>`: Groups rows under `### <Section Name>` tables. Once any key uses `@section`, un-sectioned values move under `### Other Values`, which is always rendered after all named sections.
   - With `--inherit-sections`, children and list items inherit the nearest parent section unless they specify their own. Place just `# @section -- <Name>` above a map or list to group its children without adding a parent row.

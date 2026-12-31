@@ -747,3 +747,194 @@ func TestInvalidTemplateDelimiters(t *testing.T) {
 		require.ErrorContains(t, cmd.Execute(), "--template-left-delimiter and --template-right-delimiter")
 	}
 }
+
+func TestOmitParentDefaultsDependencyValues(t *testing.T) {
+	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "")
+	t.Setenv("HELM_DOCS_IGNORE_NON_DESCRIPTIONS", "")
+	t.Setenv("HELM_DOCS_DOCUMENT_DEPENDENCY_VALUES", "")
+	t.Cleanup(viper.Reset)
+
+	root := t.TempDir()
+	depDir := filepath.Join(root, "charts", "cache")
+	require.NoError(t, os.MkdirAll(depDir, 0o755))
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "Chart.yaml"), []byte(`apiVersion: v2
+name: demo
+version: 0.1.0
+dependencies:
+  - name: cache
+    version: 0.1.0
+    repository: file://./charts/cache
+`), 0o600))
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "values.yaml"),
+		[]byte("# -- Application enabled.\nenabled: true\n"), 0o600))
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(depDir, "Chart.yaml"),
+		[]byte("apiVersion: v2\nname: cache\nversion: 0.1.0\n"), 0o600))
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(depDir, "values.yaml"), []byte(`# -- Gateway settings.
+gateway:
+  # gateway.mode -- (string)
+  mode: managed
+`), 0o600))
+
+	const template = `{{ range .Values }}{{ .Key }}={{ .Default }}{{ "\n" }}{{ end }}`
+
+	for _, dir := range []string{root, depDir} {
+		require.NoError(t, os.WriteFile(
+			filepath.Join(dir, "README.md.gotmpl"),
+			[]byte(template), 0o600))
+	}
+
+	run := func(t *testing.T, dir string, args ...string) map[string]string {
+		t.Helper()
+		viper.Reset()
+		t.Cleanup(viper.Reset)
+
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root, "-g", dir}, args...))
+		require.NoError(t, cmd.Execute())
+
+		content, err := os.ReadFile(filepath.Join(dir, "README.md"))
+		require.NoError(t, err)
+
+		rows := make(map[string]string)
+		for _, line := range strings.Split(strings.TrimSpace(string(content)), "\n") {
+			key, value, found := strings.Cut(line, "=")
+			require.True(t, found, "invalid rendered row: %q", line)
+			require.NotContains(t, rows, key, "duplicate rendered row")
+			rows[key] = value
+		}
+		return rows
+	}
+
+	const original = "`{\"mode\":\"managed\"}`"
+	const leaf = "`\"managed\"`"
+
+	t.Run("filtered", func(t *testing.T) {
+		rows := run(t, root, "-u", "-x",
+			"--ignore-non-descriptions", "--omit-parent-defaults")
+
+		require.Contains(t, rows, "cache.gateway")
+		require.Contains(t, rows, "cache.gateway.mode")
+		require.Equal(t, leaf, rows["cache.gateway.mode"])
+		require.Equal(t, "", rows["cache.gateway"], "dependency parent default")
+	})
+
+	t.Run("unfiltered", func(t *testing.T) {
+		rows := run(t, root, "-u", "-x", "--omit-parent-defaults")
+
+		require.Contains(t, rows, "cache.gateway")
+		require.Contains(t, rows, "cache.gateway.mode")
+		require.Empty(t, rows["cache.gateway"])
+		require.Equal(t, leaf, rows["cache.gateway.mode"])
+	})
+
+	t.Run("omission disabled", func(t *testing.T) {
+		rows := run(t, root, "-u", "-x",
+			"--ignore-non-descriptions", "--omit-parent-defaults=false")
+
+		require.Contains(t, rows, "cache.gateway")
+		require.Contains(t, rows, "cache.gateway.mode")
+		require.Equal(t, original, rows["cache.gateway"])
+		require.Equal(t, leaf, rows["cache.gateway.mode"])
+	})
+
+	t.Run("dependencies disabled", func(t *testing.T) {
+		rows := run(t, root, "-x",
+			"--document-dependency-values=false", "--omit-parent-defaults")
+
+		require.NotContains(t, rows, "cache.gateway")
+		require.NotContains(t, rows, "cache.gateway.mode")
+	})
+
+	t.Run("standalone chart filtered", func(t *testing.T) {
+		rows := run(t, depDir,
+			"--ignore-non-descriptions", "--omit-parent-defaults")
+
+		require.Contains(t, rows, "gateway")
+		require.Equal(t, original, rows["gateway"])
+		require.NotContains(t, rows, "gateway.mode")
+	})
+}
+
+func TestOmitParentDefaults(t *testing.T) {
+	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "")
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(`
+# -- Gateway settings.
+gateway:
+  # -- Gateway mode.
+  mode: managed
+  # -- Listener settings.
+  tls:
+    # -- Enable TLS.
+    enabled: false
+
+# -- Partial settings.
+partial:
+  # -- Documented key.
+  documented: true
+  undocumented: 2
+
+# -- Custom default parent.
+# @default -- See values.yaml
+customDefault:
+  # -- Child setting.
+  child: 1
+`), 0o600))
+
+	run := func(args ...string) string {
+		t.Helper()
+		viper.Reset()
+		cmd, err := newHelmDocsCommand(helmDocs)
+		require.NoError(t, err)
+		cmd.SetArgs(append([]string{"-c", root}, args...))
+		require.NoError(t, cmd.Execute())
+		doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+		require.NoError(t, err)
+		return string(doc)
+	}
+
+	defaultDoc := run()
+	require.Contains(t, defaultDoc, "| gateway | object | `{\"mode\":\"managed\",\"tls\":{\"enabled\":false}}` | Gateway settings. |")
+	require.Contains(t, defaultDoc, "| gateway.tls | object | `{\"enabled\":false}` | Listener settings. |")
+
+	omittedDoc := run("--omit-parent-defaults")
+	require.Contains(t, omittedDoc, "| gateway | object |  | Gateway settings. |")
+	require.Contains(t, omittedDoc, "| gateway.mode | string | `\"managed\"` | Gateway mode. |")
+	require.Contains(t, omittedDoc, "| gateway.tls | object |  | Listener settings. |")
+	require.Contains(t, omittedDoc, "| gateway.tls.enabled | bool | `false` | Enable TLS. |")
+	require.Contains(t, omittedDoc, "| partial | object | `{\"documented\":true,\"undocumented\":2}` | Partial settings. |")
+	require.Contains(t, omittedDoc, "| customDefault | object | See values.yaml | Custom default parent. |")
+
+	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "true")
+	envDoc := run()
+	require.Contains(t, envDoc, "| gateway | object |  | Gateway settings. |")
+	t.Setenv("HELM_DOCS_OMIT_PARENT_DEFAULTS", "")
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(`# -- Gateway settings.
+gateway:
+  # gateway.mode -- (string)
+  mode: managed
+
+# -- Hosts.
+hosts:
+  -
+    # -- Host name.
+    name: one
+`), 0o600))
+	filteredDoc := run("--ignore-non-descriptions", "--omit-parent-defaults")
+	require.Contains(t, filteredDoc, "| gateway | object | `{\"mode\":\"managed\"}` | Gateway settings. |")
+	require.NotContains(t, filteredDoc, "| gateway.mode |")
+	require.Contains(t, filteredDoc, "| hosts | list | `[{\"name\":\"one\"}]` | Hosts. |")
+	require.Contains(t, filteredDoc, "| hosts[0].name | string | `\"one\"` | Host name. |")
+}
