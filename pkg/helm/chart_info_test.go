@@ -677,3 +677,204 @@ worker:
 	err = helm.CheckDocumentation(info.ChartValues, nil, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
 	assert.EqualError(t, err, "values without documentation: \napi.server.port\napi.limits\napi.limits.cpu")
 }
+
+func (suite *ChartParsingTestSuite) TestStrictModeAllowSectionOnlyContainers() {
+	for _, tc := range []struct {
+		name         string
+		values       string
+		allowSection bool
+		skipChildren bool
+		missing      string
+	}{
+		{
+			name: "section-only map rejected without opt-in",
+			values: `
+# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+`,
+			allowSection: false,
+			missing:      "gateway",
+		},
+		{
+			name: "section-only non-empty map passes when all children are documented",
+			values: `
+# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  # -- Service port.
+  port: 8080
+`,
+			allowSection: true,
+		},
+		{
+			name: "section-only map still checks children strictly",
+			values: `
+# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  port: 8080
+`,
+			allowSection: true,
+			missing:      "gateway.port",
+		},
+		{
+			name: "section-only map still checks children even with skipChildren enabled",
+			values: `
+# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  port: 8080
+`,
+			allowSection: true,
+			skipChildren: true,
+			missing:      "gateway.port",
+		},
+		{
+			name: "section-only list of maps passes when all child keys are documented",
+			values: `
+# @section -- Ingress
+hosts:
+  - # -- Hostname.
+    host: example.com
+    # -- Port number.
+    port: 443
+  - # -- Secondary hostname.
+    host: www.example.com
+`,
+			allowSection: true,
+		},
+		{
+			name: "section-only list of maps rejects undocumented child key",
+			values: `
+# @section -- Ingress
+hosts:
+  - # -- Hostname.
+    host: example.com
+    port: 443
+`,
+			allowSection: true,
+			missing:      "hosts.[0].port",
+		},
+		{
+			name: "nested section-only maps pass while untagged intermediate map fails",
+			values: `
+# @section -- Gateway
+gateway:
+  # @section -- Gateway TLS
+  tls:
+    # -- Enable TLS.
+    enabled: true
+  routing:
+    # -- Path prefix.
+    prefix: /
+`,
+			allowSection: true,
+			missing:      "gateway.routing",
+		},
+		{
+			name: "aliases and merges resolve container contents including repeated aliases",
+			values: `
+# @ignore
+base: &base
+  # -- Service port.
+  port: 8080
+# @ignore
+emptyBase: &emptyBase {}
+# @section -- Gateway
+gateway: *base
+# @section -- Merged
+merged:
+  <<: *base
+# @section -- Repeated
+repeated:
+  - *base
+  - *base
+# @section -- EmptyMerge
+emptyMerged:
+  <<: *emptyBase
+`,
+			allowSection: true,
+			missing:      "emptyMerged",
+		},
+		{
+			name: "shared alias checks undocumented consumer separately from section-only consumer",
+			values: `
+# @ignore
+base: &base
+  # -- Service port.
+  port: 8080
+# @section -- Gateway
+gateway: *base
+worker: *base
+`,
+			allowSection: true,
+			missing:      "worker",
+		},
+		{
+			name: "map whose only child is ignored behaves like an empty map and fails",
+			values: `
+# @section -- Gateway
+gateway:
+  # @ignore
+  internal: true
+`,
+			allowSection: true,
+			missing:      "gateway",
+		},
+		{
+			name: "scalar lists, mixed lists, empty containers, scalars, and empty descriptions still fail",
+			values: `
+# @section -- Network
+ports:
+  - 80
+  - 443
+# @section -- Mixed
+mixed:
+  - 80
+  - # -- Hostname.
+    host: example.com
+# @section -- ListWithEmptyMap
+listWithEmptyMap:
+  - # -- Hostname.
+    host: example.com
+  - {}
+# @section -- EmptyMap
+emptyMap: {}
+# @section -- EmptyList
+emptyList: []
+# @section -- Scalar
+scalarVal: true
+# --
+# @section -- BlankDesc
+blankDesc:
+  # -- Child.
+  child: 1
+# @section Malformed
+malformedSection:
+  # -- Child.
+  child: 1
+`,
+			allowSection: true,
+			missing:      "ports\nmixed\nlistWithEmptyMap\nemptyMap\nemptyList\nscalarVal\nblankDesc\nmalformedSection",
+		},
+	} {
+		suite.Run(tc.name, func() {
+			dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.values)
+			_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
+				StrictMode:                     true,
+				SkipChildrenOfDocumentedValues: tc.skipChildren,
+				AllowSectionOnlyContainers:     tc.allowSection,
+			})
+			if tc.missing == "" {
+				suite.NoError(err)
+			} else {
+				suite.EqualError(err, "values without documentation: \n"+tc.missing)
+			}
+		})
+	}
+}
