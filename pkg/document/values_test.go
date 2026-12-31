@@ -17,7 +17,7 @@ func getSortedValuesTableRows(helmValues *yaml.Node, descriptions map[string]hel
 	// was removed from the package. In the future it may make sense to rewrite the tests.
 
 	document := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{helmValues}}
-	valueRows, err := getUnsortedValueRows(document, descriptions)
+	valueRows, err := getUnsortedValueRows(document, descriptions, false)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ hosts:
 	}))
 	require.Empty(t, warnings.String())
 
-	rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+	rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, false)
 	require.NoError(t, err)
 	var keys []string
 	for _, row := range rows {
@@ -1759,7 +1759,7 @@ animals:
 `)
 
 	document := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{helmValues}}
-	valueRows, err := getUnsortedValueRows(document, make(map[string]helm.ChartValueDescription))
+	valueRows, err := getUnsortedValueRows(document, make(map[string]helm.ChartValueDescription), false)
 	assert.Nil(t, err)
 
 	sectionedValueRows := getSectionedValueRows(valueRows)
@@ -1819,7 +1819,7 @@ animals:
 `)
 
 	document := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{helmValues}}
-	valueRows, err := getUnsortedValueRows(document, make(map[string]helm.ChartValueDescription))
+	valueRows, err := getUnsortedValueRows(document, make(map[string]helm.ChartValueDescription), false)
 	assert.Nil(t, err)
 
 	sectionedValueRows := getSectionedValueRows(valueRows)
@@ -2097,7 +2097,7 @@ partialList:
 			filepath.Join("demo", "values.yaml"): []byte(yamlSrc),
 		})
 		require.NoError(t, err)
-		rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+		rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, ignoreNonDesc)
 		require.NoError(t, err)
 		if ignoreNonDesc {
 			rows = removeRowsWithoutDescription(rows)

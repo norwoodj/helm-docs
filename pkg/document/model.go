@@ -131,7 +131,7 @@ func sortSectionedValueRows(sectionedValueRows sections) {
 	}
 }
 
-func getUnsortedValueRows(document *yaml.Node, descriptions map[string]helm.ChartValueDescription) ([]valueRow, error) {
+func getUnsortedValueRows(document *yaml.Node, descriptions map[string]helm.ChartValueDescription, ignoreNonDescriptions bool) ([]valueRow, error) {
 	// Handle empty values file case.
 	if document.Kind == 0 {
 		return nil, nil
@@ -149,7 +149,7 @@ func getUnsortedValueRows(document *yaml.Node, descriptions map[string]helm.Char
 		documentLeafNodes:     true,
 		inheritSections:       viper.GetBool("inherit-sections"),
 		omitParentDefaults:    viper.GetBool("omit-parent-defaults"),
-		ignoreNonDescriptions: viper.GetBool("ignore-non-descriptions"),
+		ignoreNonDescriptions: ignoreNonDescriptions,
 	})
 }
 
@@ -187,12 +187,13 @@ func getSectionedValueRows(valueRows []valueRow) sections {
 }
 
 func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion string, dependencyValues []DependencyValues, skipVersionFooter bool) (chartTemplateData, error) {
-	valuesTableRows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+	ignoreNonDescriptions := viper.GetBool("ignore-non-descriptions")
+	valuesTableRows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, ignoreNonDescriptions)
 	if err != nil {
 		return chartTemplateData{}, err
 	}
 
-	if viper.GetBool("ignore-non-descriptions") {
+	if ignoreNonDescriptions {
 		valuesTableRows = removeRowsWithoutDescription(valuesTableRows)
 	}
 
@@ -206,7 +207,8 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 		}
 
 		for _, dep := range dependencyValues {
-			depValuesTableRows, err := getUnsortedValueRows(dep.ChartValues, dep.ChartValuesDescriptions)
+			// Dependency rows are not filtered by --ignore-non-descriptions.
+			depValuesTableRows, err := getUnsortedValueRows(dep.ChartValues, dep.ChartValuesDescriptions, false)
 			if err != nil {
 				return chartTemplateData{}, err
 			}
@@ -262,7 +264,7 @@ func getChartTemplateData(info helm.ChartDocumentationInfo, helmDocsVersion stri
 func removeRowsWithoutDescription(valuesTableRows []valueRow) []valueRow {
 	var valuesTableRowsWithoutDescription []valueRow
 	for i := range valuesTableRows {
-		if valuesTableRows[i].AutoDescription != "" || valuesTableRows[i].Description != "" {
+		if isRowVisible(valuesTableRows[i], true) {
 			valuesTableRowsWithoutDescription = append(valuesTableRowsWithoutDescription, valuesTableRows[i])
 		}
 	}
