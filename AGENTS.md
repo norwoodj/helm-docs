@@ -50,8 +50,8 @@ When changing chart discovery, skipping, generation, or validation modes (`--che
 
 ## Commits, Licensing, and PR Checks
 
-Follow `CONTRIBUTING.md`:
+Follow `CONTRIBUTING.md#licensing-and-dco`:
 
-- All commits must include a valid DCO `Signed-off-by` trailer (`git commit -s`).
-- New contributions are licensed inbound under `Apache-2.0`; complete the **License & DCO** checkboxes in `.github/pull_request_template.md`.
-- New standalone Go/YAML/script files may include an `SPDX-License-Identifier: Apache-2.0` header. Do **not** add `Apache-2.0` headers to existing `GPL-3.0` files.
+- **Human confirmation for relicensing (`Apache-2.0` inbound)**: This repository is transitioning from `GPL-3.0` to `Apache-2.0`, and all new contributions require an explicit `Apache-2.0` inbound grant and copyright/employer authorization. Coding agents must **remind the human contributor to review and explicitly confirm** these terms before checking the **License & DCO** checkboxes in `.github/pull_request_template.md` — never grant copyright/relicense consent on a human's behalf without confirmation.
+- **DCO sign-off**: Remind the human contributor that every non-merge commit in a PR must include a valid DCO `Signed-off-by: Name <email>` trailer (`git commit -s`) under the contributor's real identity (enforced by CI `License & DCO`). Do not fabricate DCO sign-off or skip the check.
+- **SPDX headers**: New standalone Go/YAML/script files may include an `SPDX-License-Identifier: Apache-2.0` header. Do **not** add `Apache-2.0` headers to existing `GPL-3.0` files.
