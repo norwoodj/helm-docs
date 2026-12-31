@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+version: 1
+repositories:
+  - name: prometheus-community-helm-charts
+    repo: prometheus-community/helm-charts
+    commit: f19e8b6b417705ae709ce343b951806d0f3b7d08
+    expected:
+      discovered: 49
+      skipped:
+        - charts/prometheus-operator-crds/charts/crds
+  - name: grafana-community-helm-charts
+    repo: grafana-community/helm-charts
+    commit: 47a0e6f21ceda322567c4bcfb2b3d9f37d1274e1
+    expected:
+      discovered: 7
+  - name: argoproj-argo-helm
+    repo: argoproj/argo-helm
+    commit: ece4d9d1f7a7283188ab47e992b5730514594307
+    expected:
+      discovered: 6
+  - name: jenkinsci-helm-charts
+    repo: jenkinsci/helm-charts
+    commit: 9ba06e562b62b54efedb49faf5b8a42d494af2a4
+    expected:
+      discovered: 1

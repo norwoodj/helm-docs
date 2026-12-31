@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Ecosystem E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Candidate tag, origin/branch or commit (defaults to HEAD)
+        required: false
+        type: string
+      baseline_ref:
+        description: Baseline ref (latest distinct stable tag by default, none to disable)
+        required: false
+        type: string
+      repos:
+        description: Comma-separated corpus names (defaults to all)
+        required: false
+        type: string
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    tags: ['v*-rc*']
+
+permissions: {}
+
+concurrency:
+  group: ecosystem-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  cancel-in-progress: false
+
+jobs:
+  ecosystem:
+    if: (github.event_name != 'schedule' || github.repository == 'norwoodj/helm-docs') && (github.event_name != 'push' || github.event.deleted != true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build and run ecosystem checks
+        shell: bash
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BASELINE_REF: ${{ inputs.baseline_ref }}
+          REPOS: ${{ inputs.repos }}
+        run: |
+          set -euo pipefail
+          resolve_ref() {
+            local ref=$1
+            if [[ $ref == -* ]]; then
+              echo 'A ref must not start with a dash.' >&2
+              return 1
+            fi
+            git rev-parse --verify --end-of-options "${ref}^{commit}"
+          }
+          build_docs() {
+            local sha=$1 label=$2 src
+            src=$(mktemp -d "$RUNNER_TEMP/source.XXXXXXXX")
+            git archive "$sha" | tar -x -C "$src"
+            (cd "$src" && go build -buildvcs=false -o "$RUNNER_TEMP/helm-docs-$label" ./cmd/helm-docs)
+          }
+
+          go build -o "$RUNNER_TEMP/ecosystem-e2e" ./test/ecosystem
+          candidate_ref=${CANDIDATE_REF:-HEAD}
+          candidate_sha=$(resolve_ref "$candidate_ref")
+          build_docs "$candidate_sha" candidate
+          args=(--candidate "$RUNNER_TEMP/helm-docs-candidate" --candidate-label candidate
+                --candidate-ref "$candidate_ref" --candidate-sha "$candidate_sha"
+                --output-dir "$RUNNER_TEMP/e2e-report")
+
+          baseline_ref=$BASELINE_REF
+          baseline_sha=''
+          if [[ $baseline_ref == none ]]; then
+            echo 'Baseline disabled by request.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -z $baseline_ref ]]; then
+            git tag --list 'v*' --sort=-v:refname > "$RUNNER_TEMP/tags"
+            while IFS= read -r tag; do
+              [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+              sha=$(resolve_ref "$tag")
+              if [[ $sha != "$candidate_sha" ]]; then
+                baseline_sha=$sha
+                baseline_ref=$tag
+                break
+              fi
+            done < "$RUNNER_TEMP/tags"
+            if [[ -z $baseline_sha ]]; then
+              echo 'Skipping baseline because no distinct stable release was found.' >> "$GITHUB_STEP_SUMMARY"
+              baseline_ref=none
+            fi
+          else
+            baseline_sha=$(resolve_ref "$baseline_ref")
+          fi
+          if [[ -n $baseline_sha ]]; then
+            build_docs "$baseline_sha" baseline
+            args+=(--baseline "$RUNNER_TEMP/helm-docs-baseline")
+          fi
+          args+=(--baseline-label baseline --baseline-ref "$baseline_ref" --baseline-sha "$baseline_sha")
+          if [[ -n $REPOS ]]; then
+            args+=(--repos "$REPOS")
+          fi
+          "$RUNNER_TEMP/ecosystem-e2e" "${args[@]}"
+      - name: Publish summary
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/e2e-report/summary.md" ]]; then
+            cat "$RUNNER_TEMP/e2e-report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Ecosystem E2E failed before producing a report. See checkout, ref resolution, build and runner logs.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ecosystem-e2e-report
+          path: ${{ runner.temp }}/e2e-report
+          retention-days: 14
+          if-no-files-found: warn
