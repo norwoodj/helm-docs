@@ -86,52 +86,46 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      pull-requests: read
     defaults:
       run:
         shell: bash
     steps:
+      - name: Detect build-relevant changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            build:
+              - 'cmd/**'
+              - 'pkg/**'
+              - 'go.mod'
+              - 'go.sum'
+              - 'Dockerfile'
+              - '.goreleaser.yml'
+              - '.github/workflows/build.yml'
+
+      - name: Report skipped snapshot build
+        if: github.event_name == 'pull_request' && steps.changes.outputs.build != 'true'
+        run: |
+          echo "Skipping snapshot build: no build-relevant files changed."
+          echo "Skipped snapshot build: pull request does not modify Go sources, GoReleaser/Docker packaging, or the Build workflow." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Checkout
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Detect build-relevant changes
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          run_build=false
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            run_build=true
-          elif [[ -z "$PR_BASE_SHA" ]] || ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
-            run_build=true
-          else
-            while IFS= read -r -d '' file; do
-              case "$file" in
-                cmd/*|pkg/*|go.mod|go.sum|Dockerfile|.goreleaser.yml|.github/workflows/build.yml)
-                  run_build=true
-                  break
-                  ;;
-              esac
-            done < <(git diff -z --name-only "$PR_BASE_SHA" HEAD --)
-          fi
-
-          echo "run_build=${run_build}" >> "$GITHUB_OUTPUT"
-          if [[ "$run_build" != "true" ]]; then
-            echo "Skipping snapshot build: no build-relevant files changed."
-            echo "Skipped snapshot build: pull request does not modify Go sources, GoReleaser/Docker packaging, or the Build workflow." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - name: Set up Docker Buildx
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Setup Go
         id: setup-go
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -141,7 +135,7 @@ jobs:
       # Checks finishing first does not prevent Build from saving its GOCACHE.
       # This read-only job builds snapshots and never publishes artifacts.
       - name: Cache Go build and module artifacts # zizmor: ignore[cache-poisoning]
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -152,20 +146,20 @@ jobs:
             build-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Check GoReleaser configuration
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.3
           args: check
 
       - name: Install Syft
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.57.2
 
       - name: Run GoReleaser
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           SYFT_CHECK_FOR_APP_UPDATE: "false"
@@ -175,7 +169,7 @@ jobs:
           args: release --snapshot --skip=before,sign
 
       - name: Check release SBOMs
-        if: steps.changes.outputs.run_build == 'true'
+        if: github.event_name != 'pull_request' || steps.changes.outputs.build == 'true'
         working-directory: dist
         run: |
           for file in *.tar.gz *.deb *.rpm; do
