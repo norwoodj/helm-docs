@@ -274,6 +274,19 @@ Add `# @raw` after `# --` to preserve newlines and Markdown formatting instead o
 **Unreleased** · helm-docs skips standalone `# @schema` lines in both comment styles and continues the
 description on the next line. Inline mentions of `@schema` and `# @schema` lines inside `@raw` or `@extra` blocks stay literal.
 
+**Unreleased** · Outside `# @raw` blocks, helm-docs skips continuation lines starting with `##` (ignoring leading whitespace) and continues the description on subsequent `#` lines.
+Use `##` for internal notes that belong only in `values.yaml`.
+To output a literal `##` (such as a Markdown heading), write `# ## Heading`.
+Use `# @raw` when you need literal multi-line content; inside `@raw` blocks, helm-docs keeps `##` lines and strips one leading `#` and optional space per line, so `## text` renders as `# text`.
+
+```yaml
+# -- Notification context for alerts.
+## Internal note kept in values.yaml only.
+# Applies to all alert channels.
+# ## Examples
+notification: {}
+```
+
 See [example-charts/nginx-ingress-but-auto-comments/values.yaml](./example-charts/nginx-ingress-but-auto-comments/values.yaml).
 
 #### Spaces and dots in keys

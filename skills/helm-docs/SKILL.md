@@ -22,7 +22,7 @@ description: >
 
 ### Description comments and continuations
 
-Place `# --` directly above the key with no intervening blank line. The exact spacing matters (`#  --` and `#--` are ignored). Continue with `#` to join lines with a single space. Repeating `# --` warns and keeps only the last description group.
+Place `# --` directly above the key with no intervening blank line. The exact spacing matters (`#  --` and `#--` are ignored). Continue with `#` to join lines with a single space. Outside `# @raw` blocks, continuation lines starting with `##` are skipped; use `# ` for visible continuations and `# ##` for a literal `##`. Repeating `# --` warns and keeps only the last description group.
 
 ```yaml
 # -- Number of controller replicas.
