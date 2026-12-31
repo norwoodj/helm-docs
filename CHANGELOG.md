@@ -2,6 +2,7 @@
 
 ### Features
 
+- Allow section-only containers (`# @section -- <Name>`) on maps and lists of maps under strict mode when `--inherit-sections` is enabled ([#464](https://github.com/norwoodj/helm-docs/issues/464)).
 - Add `--omit-parent-defaults` to omit generated defaults for documented maps and lists when each direct child has its own row ([#463](https://github.com/norwoodj/helm-docs/issues/463)).
 
 ### Fixes

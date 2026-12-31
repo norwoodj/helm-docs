@@ -281,6 +281,59 @@ service:
 	require.FileExists(t, filepath.Join(missing, "README.md"))
 	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "true")
 	require.NoError(t, run("-x", "-g", valid))
+	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  # -- Service port.
+  port: 8080
+# @section -- Hosts
+hosts:
+  - # -- Hostname.
+    host: example.com
+`), 0o644))
+	require.ErrorContains(t, run("-x", "-g", valid), "gateway")
+	require.NoError(t, run("-x", "--inherit-sections", "-g", valid))
+	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
+	require.NoError(t, err)
+	require.Equal(t, "Gateway gateway.enabled gateway.portHosts hosts[0].host", strings.TrimSpace(string(readme)))
+
+	t.Setenv("HELM_DOCS_INHERIT_SECTIONS", "true")
+	require.NoError(t, run("-x", "-g", valid))
+	t.Setenv("HELM_DOCS_INHERIT_SECTIONS", "")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  port: 8080
+# @section -- Ports
+ports:
+  - 80
+  - 443
+# @section -- Empty
+empty: {}
+`), 0o644))
+	err = run("-x", "--inherit-sections", "-g", valid)
+	require.EqualError(t, err, "chart "+valid+": values without documentation: \ngateway.port\nports\nempty")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# @section -- Gateway
+gateway:
+  # -- Enable the gateway.
+  enabled: true
+  # -- Service port.
+  port: 8080
+`), 0o644))
+	require.NoError(t, os.Remove(filepath.Join(valid, "README.md.gotmpl")))
+	require.NoError(t, run("-x", "--inherit-sections", "-g", valid))
+	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(readme), "### Gateway")
+	require.Contains(t, string(readme), "| gateway.enabled | bool | `true` | Enable the gateway. |")
+	require.Contains(t, string(readme), "| gateway.port | int | `8080` | Service port. |")
+	require.NotContains(t, string(readme), "| gateway |")
 }
 
 func TestChartVersion(t *testing.T) {
@@ -937,4 +990,42 @@ hosts:
 	require.NotContains(t, filteredDoc, "| gateway.mode |")
 	require.Contains(t, filteredDoc, "| hosts | list | `[{\"name\":\"one\"}]` | Hosts. |")
 	require.Contains(t, filteredDoc, "| hosts[0].name | string | `\"one\"` | Host name. |")
+}
+
+func runReviewRegressionFixture(t *testing.T, values string, args ...string) (string, error) {
+	t.Helper()
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte(values), 0o600))
+	cmd, err := newHelmDocsCommand(helmDocs)
+	require.NoError(t, err)
+	cmd.SetArgs(append([]string{"-c", root}, args...))
+	if err := cmd.Execute(); err != nil {
+		return "", err
+	}
+	doc, err := os.ReadFile(filepath.Join(root, "README.md"))
+	require.NoError(t, err)
+	return string(doc), nil
+}
+
+func TestSectionOnlyDirectListOfMaps(t *testing.T) {
+	for _, tc := range []struct{ name, values, missing string }{
+		{"nested_list", "# @section -- Hosts\nhosts:\n  -\n    -\n      # -- Hostname.\n      name: example.com\n", "hosts"},
+		{"aliased_nested_list", "# @ignore\nbase: &base\n  -\n    # -- Hostname.\n    name: example.com\n# @section -- Hosts\nhosts:\n  - *base\n", "hosts"},
+		{"direct_list", "# @section -- Hosts\nhosts:\n  -\n    # -- Hostname.\n    name: example.com\n", ""},
+		{"alias_of_list", "# @ignore\nbase: &base\n  -\n    # -- Hostname.\n    name: example.com\n# @section -- Hosts\nhosts: *base\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := runReviewRegressionFixture(t, tc.values, "-x", "--inherit-sections")
+			if tc.missing != "" {
+				require.ErrorContains(t, err, "values without documentation: \n"+tc.missing)
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, doc, "| hosts[0].name |")
+			require.NotContains(t, doc, "| hosts |")
+		})
+	}
 }
