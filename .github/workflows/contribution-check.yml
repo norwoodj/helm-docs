@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify DCO sign-off and Apache-2.0 inbound agreement
+        id: verify
         env:
           PR_USER_LOGIN: ${{ github.event.pull_request.user.login }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -128,4 +129,11 @@ jobs:
           EOF
           fi
 
-          exit "${failed}"
+          echo "failed=${failed}" >> "$GITHUB_OUTPUT"
+
+      # The label workflow only acts on this step, so checkout and Git errors
+      # never count as missing contributor confirmations.
+      - name: Enforce License & DCO
+        env:
+          FAILED: ${{ steps.verify.outputs.failed }}
+        run: exit "$FAILED"
