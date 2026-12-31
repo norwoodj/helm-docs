@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     name: Checks
@@ -17,6 +21,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,6 +40,26 @@ jobs:
 
       - name: Test with the race detector
         run: go test -race ./...
+
+      - name: Verify chart diffs
+        run: ./scripts/check-example-charts-diff
+
+      - name: Run Gosec Security Scanner
+        # Keep version and flags aligned with the Makefile `gosec` target.
+        env:
+          GOSEC_VERSION: 2.30.0
+          GOSEC_SHA256: 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb
+        run: |
+          set -euo pipefail
+          tmp_dir=$(mktemp -d "${RUNNER_TEMP}/gosec.XXXXXX")
+          trap 'rm -rf "$tmp_dir"' EXIT
+          archive="${tmp_dir}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://github.com/securego/gosec/releases/download/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$GOSEC_SHA256" "$archive" | sha256sum --check --strict -
+          tar -xzf "$archive" -C "$tmp_dir" gosec
+          "${tmp_dir}/gosec" -exclude G304 ./...
 
       - name: Check for reachable vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
@@ -57,6 +84,8 @@ jobs:
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
@@ -67,40 +96,86 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Detect build-relevant changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          run_build=false
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            run_build=true
+          elif [[ -z "$PR_BASE_SHA" ]] || ! git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+            run_build=true
+          else
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                cmd/*|pkg/*|go.mod|go.sum|Dockerfile|.goreleaser.yml|.github/workflows/build.yml)
+                  run_build=true
+                  break
+                  ;;
+              esac
+            done < <(git diff -z --name-only "$PR_BASE_SHA" HEAD --)
+          fi
+
+          echo "run_build=${run_build}" >> "$GITHUB_OUTPUT"
+          if [[ "$run_build" != "true" ]]; then
+            echo "Skipping snapshot build: no build-relevant files changed."
+            echo "Skipped snapshot build: pull request does not modify Go sources, GoReleaser/Docker packaging, or the Build workflow." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Set up Docker Buildx
+        if: steps.changes.outputs.run_build == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Setup Go
+        id: setup-go
+        if: steps.changes.outputs.run_build == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # This read-only job builds snapshots and never publishes artifacts.
-          cache: true # zizmor: ignore[cache-poisoning]
+          cache: false
 
-      - name: Run Gosec Security Scanner
-        run: make gosec
+      # Keep Build's cross-compilation cache separate from Checks' setup-go key so
+      # Checks finishing first does not prevent Build from saving its GOCACHE.
+      # This read-only job builds snapshots and never publishes artifacts.
+      - name: Cache Go build and module artifacts # zizmor: ignore[cache-poisoning]
+        if: steps.changes.outputs.run_build == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.setup-go.outputs.GOMODCACHE }}
+            ${{ steps.setup-go.outputs.GOCACHE }}
+          key: build-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum', '.goreleaser.yml') }}
+          restore-keys: |
+            build-go-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Check GoReleaser configuration
+        if: steps.changes.outputs.run_build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.3
           args: check
 
       - name: Install Syft
+        if: steps.changes.outputs.run_build == 'true'
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.57.2
 
       - name: Run GoReleaser
+        if: steps.changes.outputs.run_build == 'true'
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
         with:
           version: v2.20.3
-          args: release --snapshot --skip=sign
+          # Skip before hooks (Checks already runs go test -race ./...) and signing.
+          args: release --snapshot --skip=before,sign
 
       - name: Check release SBOMs
+        if: steps.changes.outputs.run_build == 'true'
         working-directory: dist
         run: |
           for file in *.tar.gz *.deb *.rpm; do
@@ -114,6 +189,3 @@ jobs:
                 any(.checksums[]; .algorithm == "SHA256" and .checksumValue == $digest))
             ' "$file.sbom.json"
           done
-
-      - name: Verify chart diffs
-        run: ./scripts/check-example-charts-diff
