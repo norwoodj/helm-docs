@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const exitTempFail = 75 // EX_TEMPFAIL
+
 type Versions struct {
 	CandidateLabel string `json:"candidateLabel"`
 	CandidateRef   string `json:"candidateRef"`
@@ -67,10 +69,24 @@ func runCLI(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if !report.Passed {
-		return 1
+	return report.exitCode()
+}
+
+func (report Report) exitCode() int {
+	if report.Passed {
+		return 0
 	}
-	return 0
+	code := 1
+	for _, r := range report.Repositories {
+		if r.Passed {
+			continue
+		}
+		if r.Checkout.Status == "passed" || !r.CheckoutTransient {
+			return 1
+		}
+		code = exitTempFail
+	}
+	return code
 }
 
 func (cfg *Config) prepare() error {

@@ -163,6 +163,7 @@ type Result struct {
 	Commit                 string  `json:"commit"`
 	Passed                 bool    `json:"passed"`
 	Checkout               Stage   `json:"checkout"`
+	CheckoutTransient      bool    `json:"checkoutTransient,omitempty"`
 	FetchExitCodes         []int   `json:"fetchExitCodes"`
 	Candidate              Stage   `json:"candidate"`
 	Check                  Stage   `json:"check"`

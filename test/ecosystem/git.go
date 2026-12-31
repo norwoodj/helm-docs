@@ -74,6 +74,7 @@ func (r *repoRun) checkout(ctx context.Context, stage *Stage) error {
 		code, err := command(ctx, r.dir, prefix, "git", args...)
 		stage.ExitCode = &code
 		if err != nil {
+			stage.LogPrefix = filepath.Base(prefix)
 			return fmt.Errorf("git %s: %w: %s", label, err, excerpt(prefix+".stderr.log", 2048))
 		}
 		return nil
@@ -87,10 +88,12 @@ func (r *repoRun) checkout(ctx context.Context, stage *Stage) error {
 	for attempt := 1; attempt <= 3; attempt++ {
 		err := git(fmt.Sprintf("fetch-%d", attempt), "-C", r.source, "-c", "core.hooksPath=/dev/null", "fetch", "--no-tags", "--depth=1", "origin", r.entry.Commit)
 		r.result.FetchExitCodes = append(r.result.FetchExitCodes, *stage.ExitCode)
+		r.result.CheckoutTransient = err != nil && (ctx.Err() != nil || transientFetch(err.Error()))
 		if err == nil {
+			stage.LogPrefix = ""
 			break
 		}
-		if attempt == 3 || ctx.Err() != nil || !transientFetch(err.Error()) {
+		if attempt == 3 || ctx.Err() != nil || !r.result.CheckoutTransient {
 			return err
 		}
 		select {

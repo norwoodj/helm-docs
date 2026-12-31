@@ -90,6 +90,36 @@ func (r Result) row() string {
 	return fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n", cell(r.Name), r.Checkout.label(), r.Candidate.label(), discovery, r.Check.label(), r.CheckDiff.label(), r.Baseline.label(), r.Comparison.Status, changes)
 }
 
+func (r *Result) failureHint(s *Stage) string {
+	switch s {
+	case &r.Checkout:
+		if r.CheckoutTransient {
+			return "Temporary git fetch failure. CI retries exit 75 when all failures are temporary fetch errors."
+		}
+		return "Verify the repository URL and 40-character commit SHA in `test/ecosystem/corpus.yaml`."
+	case &r.Candidate:
+		if strings.HasPrefix(s.Error, "discovered ") || strings.HasPrefix(s.Error, "skipped ") || strings.HasPrefix(s.Error, "insufficient coverage") {
+			return "Check chart discovery and skipped paths. Update `expected` in `test/ecosystem/corpus.yaml` only for intentional changes."
+		}
+		return "Check the generation error and the end of stderr."
+	case &r.Check, &r.CheckDiff:
+		if s.ExitCode != nil && *s.ExitCode == 1 {
+			return "Inspect the final error in stderr to see why `--check` failed."
+		}
+		if (s.ExitCode != nil && *s.ExitCode == 2) || strings.Contains(s.Error, "expected empty stdout") {
+			return "Generation and `--check` disagree. Inspect the diff for unstable output."
+		}
+		if len(s.MutatedPaths) > 0 {
+			return ""
+		}
+		return "Inspect the check logs and repository timeout."
+	case &r.Baseline:
+		return "Baseline generation was incomplete. Check stderr and verify the baseline supports these charts and flags."
+	default:
+		return "Verify both generations completed, then check git diff errors for the failed patch."
+	}
+}
+
 func (report Report) RenderMarkdown(cfg Config) string {
 	var out strings.Builder
 	status := "FAIL"
@@ -102,7 +132,11 @@ func (report Report) RenderMarkdown(cfg Config) string {
 		out.WriteString(r.row())
 	}
 	out.WriteString("\n")
-	var failures []Stage
+	type failureLog struct {
+		logPrefix string
+		checkDiff bool
+	}
+	var failureLogs []failureLog
 	for _, r := range report.Repositories {
 		if r.Passed {
 			continue
@@ -114,13 +148,22 @@ func (report Report) RenderMarkdown(cfg Config) string {
 				continue
 			}
 			fmt.Fprintf(&out, "- %s %s — %s\n", labels[i], s.label(), cell(s.Error[:min(len(s.Error), 512)]))
+			if hint := r.failureHint(s); hint != "" {
+				fmt.Fprintf(&out, "  - %s\n", hint)
+			}
+			if len(s.MutatedPaths) > 0 {
+				fmt.Fprintf(&out, "  - `--check` must be read-only. Modified paths: %s\n", cell(strings.Join(s.MutatedPaths, ", ")))
+			}
 			if s.LogPrefix != "" {
-				failures = append(failures, *s)
+				failureLogs = append(failureLogs, failureLog{s.LogPrefix, s == &r.CheckDiff})
 			}
 		}
-		out.WriteString("\n")
+		fmt.Fprintf(&out, "\nReproduce locally: `make test-ecosystem ECOSYSTEM_ARGS='--repos %s --keep-work-dir'`\n\n", r.Name)
+		if r.BaselineIncomplete || r.Comparison.Status == "failed" {
+			out.WriteString("Add `--baseline /path/to/helm-docs` to ECOSYSTEM_ARGS to compare with the baseline above.\n\n")
+		}
 	}
-	const notice = "\nSummary truncated. See results.json, logs/ and diffs/*.patch in the artifact.\n"
+	const notice = "\nSummary truncated. Run locally for results.json, logs/ and diffs/*.patch.\n"
 	if out.Len()+len(notice) > cfg.MaxSummaryBytes {
 		if cfg.MaxSummaryBytes < len(notice) {
 			return notice[1:min(len(notice), cfg.MaxSummaryBytes+1)]
@@ -129,22 +172,37 @@ func (report Report) RenderMarkdown(cfg Config) string {
 		return strings.ToValidUTF8(head, "") + notice
 	}
 	truncated := false
+	remaining := func() int { return cfg.MaxSummaryBytes - out.Len() - len(notice) }
 	add := func(block string) bool {
-		if out.Len()+len(block)+len(notice) > cfg.MaxSummaryBytes {
+		if len(block) > remaining() {
 			truncated = true
 			return false
 		}
 		out.WriteString(block)
 		return true
 	}
-	for _, s := range failures {
-		prefix := filepath.Join(cfg.OutputDir, "logs", s.LogPrefix)
-		sample := excerpt(prefix+".stdout.log", 4096)
-		if sample == "" {
-			sample = errorTail(prefix + ".stderr.log")
-		}
-		if sample != "" {
-			add("### " + cell(s.LogPrefix) + "\n" + fenced("text", sample))
+	if len(failureLogs) > 0 && add("## Failure logs\n\n") {
+		for _, log := range failureLogs {
+			if remaining() == 0 {
+				return out.String() + notice
+			}
+			prefix := filepath.Join(cfg.OutputDir, "logs", log.logPrefix)
+			heading := "### " + cell(log.logPrefix)
+			language := "text"
+			if log.checkDiff {
+				language = "diff"
+			}
+			stdout := excerpt(prefix+".stdout.log", 8192)
+			if stdout != "" && !add(heading+" stdout\n"+fenced(language, stdout)) {
+				return out.String() + notice
+			}
+			if remaining() == 0 {
+				return out.String() + notice
+			}
+			stderr := errorTail(prefix + ".stderr.log")
+			if stderr != "" && !add(heading+" stderr\n"+fenced("text", stderr)) {
+				return out.String() + notice
+			}
 		}
 	}
 	for _, r := range report.Repositories {
@@ -159,7 +217,7 @@ func (report Report) RenderMarkdown(cfg Config) string {
 			continue
 		}
 		patch := "diffs/" + r.Name + ".patch"
-		if !add(fmt.Sprintf("## %s\n\nFull patch in the artifact at `%s`.\n\n", cell(r.Name), patch)) {
+		if !add(fmt.Sprintf("## %s\n\nLocal runs with `--baseline` write the full patch to `%s` in the report directory.\n\n", cell(r.Name), patch)) {
 			break
 		}
 		for _, name := range paths[:min(len(paths), cfg.MaxListedFiles)] {
@@ -173,10 +231,10 @@ func (report Report) RenderMarkdown(cfg Config) string {
 		if cfg.MaxSampleLines == 0 {
 			continue
 		}
-		sample, limited := patchSample(filepath.Join(cfg.OutputDir, patch), cfg.MaxSampleLines, cfg.MaxSummaryBytes-out.Len()-len(notice))
+		sample, limited := patchSample(filepath.Join(cfg.OutputDir, patch), cfg.MaxSampleLines, remaining())
 		block := "\n<details><summary>Baseline → candidate</summary>\n" + fenced("diff", sample) + "</details>\n\n"
 		if sample == "" || !add(block) || limited {
-			add("\nSample truncated. See `" + patch + "` in the artifact.\n\n")
+			add("\nSample truncated. See `" + patch + "` in the local report.\n\n")
 		}
 	}
 	if truncated {

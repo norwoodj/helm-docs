@@ -185,11 +185,12 @@ func TestCandidateFailures(t *testing.T) {
 	for _, tc := range []struct {
 		label, script string
 		check, diff   int
+		wantSummary   string
 	}{
-		{"check", `if [ "$#" = 1 ]; then exit 1; fi`, 1, 0},
-		{"diff", `if [ "$#" = 2 ]; then exit 2; fi`, 0, 2},
-		{"both", `exit "$#"`, 1, 2},
-		{"stdout", `if [ "$#" = 2 ]; then echo unexpected; fi`, 0, 0},
+		{"check", `if [ "$#" = 1 ]; then exit 1; fi`, 1, 0, "final error in stderr"},
+		{"diff", `if [ "$#" = 2 ]; then printf '%s\n' '-old' '+new'; exit 2; fi`, 0, 2, "```diff\n-old\n+new\n```"},
+		{"both", `exit "$#"`, 1, 2, "Generation and `--check` disagree"},
+		{"stdout", `if [ "$#" = 2 ]; then echo unexpected; fi`, 0, 0, "Generation and `--check` disagree"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			cfg.CandidateBin = wrapper(t, success+tc.script)
@@ -197,6 +198,10 @@ func TestCandidateFailures(t *testing.T) {
 			require.False(t, result.Passed)
 			require.Equal(t, tc.check, *result.Check.ExitCode)
 			require.Equal(t, tc.diff, *result.CheckDiff.ExitCode)
+			summary := readFile(t, filepath.Join(cfg.OutputDir, "summary.md"))
+			require.Contains(t, summary, tc.wantSummary)
+			require.Contains(t, summary, "Reproduce locally: `make test-ecosystem ECOSYSTEM_ARGS='--repos fixture --keep-work-dir'`")
+			require.NotContains(t, summary, "in the artifact")
 		})
 	}
 	for _, message := range []string{"Found Chart directories []", "missing discovery", "Found Chart directories [x]"} {
@@ -204,6 +209,7 @@ func TestCandidateFailures(t *testing.T) {
 		result := runFixture(t, cfg)
 		require.False(t, result.Passed)
 		require.Contains(t, result.Candidate.Error, "insufficient coverage")
+		require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "Check chart discovery")
 		if message == "missing discovery" {
 			require.Equal(t, -1, result.Candidate.Diagnostics.Discovered)
 		}
@@ -222,6 +228,7 @@ fi`)
 	require.True(t, result.CheckDiffOnMutatedTree)
 	require.Equal(t, []string{"AGENTS.md", "CLAUDE.md", "added"}, result.Check.MutatedPaths)
 	require.Equal(t, []string{"added"}, result.CheckDiff.MutatedPaths)
+	require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "must be read-only. Modified paths: AGENTS.md, CLAUDE.md, added")
 	require.Equal(t, "passed", result.Comparison.Status)
 	require.Empty(t, result.Changes.paths())
 }
@@ -247,6 +254,7 @@ func TestBaselineIntegrity(t *testing.T) {
 		require.True(t, result.BaselineIncomplete)
 		require.Zero(t, *result.Baseline.ExitCode)
 		require.Equal(t, "failed", result.Comparison.Status)
+		require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "--baseline /path/to/helm-docs")
 	}
 }
 
@@ -315,6 +323,7 @@ echo text > type`)
 	require.NotContains(t, patch, "baseline/")
 	require.NotContains(t, patch, "candidate/")
 	summary := report.RenderMarkdown(cfg)
+	require.NotContains(t, summary, "in the artifact")
 	require.Contains(t, summary, "````diff")
 	require.Contains(t, summary, strings.Repeat("0", 69999))
 	report.Repositories[0].Name = "test|line\n2"
@@ -351,6 +360,31 @@ esac`)
 	require.Empty(t, files)
 }
 
+func TestCheckoutExitCodes(t *testing.T) {
+	cfg := localCorpus(t, "temporary", "healthy", "regression", "local")
+	cfg.CandidateBin = wrapper(t, success+`case "$PWD" in */regression/candidate) exit 1 ;; esac`)
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	t.Setenv("REAL_GIT", git)
+	stub := wrapper(t, `case "$PWD $*" in
+ */temporary*" fetch "*|*/local" init "*) echo 'fatal: connection reset by peer' >&2; exit 128 ;;
+esac
+exec "$REAL_GIT" "$@"`)
+	require.NoError(t, os.Rename(stub, filepath.Join(filepath.Dir(stub), "git")))
+	t.Setenv("PATH", filepath.Dir(stub)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	args := []string{"--candidate", cfg.CandidateBin, "--manifest", cfg.ManifestPath, "--output-dir", cfg.OutputDir}
+	require.Equal(t, 75, runCLI(append(args, "--repos", "temporary,healthy")))
+	require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "CI retries exit 75")
+	require.Equal(t, 1, runCLI(append(args, "--repos", "local")))
+	require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "git init: exit status 128")
+	require.Equal(t, 1, runCLI(append(args, "--repos", "temporary,healthy,regression")))
+	var report Report
+	require.NoError(t, json.Unmarshal([]byte(readFile(t, filepath.Join(cfg.OutputDir, "results.json"))), &report))
+	require.True(t, report.Repositories[0].CheckoutTransient)
+	require.True(t, report.Repositories[1].Passed)
+	require.Equal(t, "failed", report.Repositories[2].Candidate.Status)
+}
+
 func TestTimeoutAndRetry(t *testing.T) {
 	for _, message := range []string{"not our ref", "bad object", "does not appear to be a git repository", "no such file or directory", "unrecognized failure"} {
 		require.False(t, transientFetch(message))
@@ -365,11 +399,17 @@ func TestTimeoutAndRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, report.Passed)
 	require.Equal(t, "timed_out", report.Repositories[0].Candidate.Status)
+	require.Equal(t, 1, report.exitCode())
 	require.Equal(t, "not_run", report.Repositories[0].Check.Status)
 	require.True(t, report.Repositories[1].Passed)
 	cfg.Repos = []string{"first"}
 	writeFile(t, cfg.ManifestPath, strings.ReplaceAll(readFile(t, cfg.ManifestPath), "charts.git", "absent.git"))
-	result := runFixture(t, cfg)
+	report, err = run(t.Context(), cfg)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.exitCode())
+	result := report.Repositories[0]
 	require.Len(t, result.FetchExitCodes, 1)
 	require.Equal(t, "failed", result.Checkout.Status)
+	require.False(t, result.CheckoutTransient)
+	require.Contains(t, readFile(t, filepath.Join(cfg.OutputDir, "summary.md")), "40-character commit SHA")
 }
