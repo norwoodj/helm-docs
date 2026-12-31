@@ -74,13 +74,24 @@ type ChartRequirements struct {
 }
 
 type ChartValueDescription struct {
-	Description  string
-	Default      string
-	Example      string
-	Section      string
-	ValueType    string
-	NotationType string
-	HasDefault   bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+	Description      string
+	Default          string
+	Example          string
+	Section          string
+	ValueType        string
+	valueTypeFromTag bool
+	NotationType     string
+	HasDefault       bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+}
+
+// PreferredValueType resolves explicit types across comment styles.
+// Inline types outrank standalone @type tags. The receiver retains
+// precedence when both descriptions specify the same annotation kind.
+func (c ChartValueDescription) PreferredValueType(fallback ChartValueDescription) string {
+	if c.ValueType == "" || (c.valueTypeFromTag && fallback.ValueType != "" && !fallback.valueTypeFromTag) {
+		return fallback.ValueType
+	}
+	return c.ValueType
 }
 
 // HasExplicitDefault reports whether an explicit default value was configured,

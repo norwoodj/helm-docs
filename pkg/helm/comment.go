@@ -194,6 +194,7 @@ func parseComment(commentLines []string, warn bool) (string, ChartValueDescripti
 		if len(typeCommentMatch) > 1 {
 			if !hasInlineValueType {
 				c.ValueType = typeCommentMatch[1]
+				c.valueTypeFromTag = true
 			}
 			continue
 		}
