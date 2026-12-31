@@ -2,24 +2,12 @@ package helm
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
-
-type parsedLegacyComment struct {
-	lines      []string
-	endLine    int
-	isDetached bool
-}
-
-// nodePos identifies a physical YAML node across shallow copies made by
-// withoutKeys during merge ignore filtering.
-type nodePos struct {
-	kind yaml.Kind
-	line int
-	col  int
-}
 
 // isUnambiguousStrictKey reports whether a mapping key can be addressed
 // unambiguously in unquoted dot-joined strict paths (e.g. "gateway.probe"
@@ -54,216 +42,291 @@ func hasIgnoredNodes(node *yaml.Node) bool {
 	return false
 }
 
-func collectPhysicalNodes(node *yaml.Node, out *[]*yaml.Node) {
-	if node == nil {
-		return
-	}
-	*out = append(*out, node)
-	// Aliases do not own physical source comments; only walk AST children.
-	for _, child := range node.Content {
-		collectPhysicalNodes(child, out)
-	}
-}
-
-func collectReachableNodePositions(node *yaml.Node, seen map[*yaml.Node]bool, positions map[nodePos]bool) {
-	if node == nil || seen[node] {
-		return
-	}
-	seen[node] = true
-	positions[nodePos{kind: node.Kind, line: node.Line, col: node.Column}] = true
-	if node.Kind == yaml.AliasNode {
-		collectReachableNodePositions(node.Alias, seen, positions)
-	}
-	for _, child := range node.Content {
-		collectReachableNodePositions(child, seen, positions)
-	}
-}
-
-func attachedHeadCommentLines(headComment string) []string {
-	if headComment == "" {
-		return nil
-	}
-	// A blank line separates detached comments from the comment block directly
-	// attached to a YAML node.
-	if idx := strings.LastIndex(headComment, "\n\n"); idx >= 0 {
-		headComment = headComment[idx+2:]
-	}
-	raw := strings.Split(headComment, "\n")
-	lines := make([]string, 0, len(raw))
-	for _, line := range raw {
-		lines = append(lines, strings.TrimSpace(line))
-	}
-	return lines
-}
-
-func trimCommentLines(lines []string) []string {
-	trimmed := make([]string, 0, len(lines))
-	for _, line := range lines {
-		trimmed = append(trimmed, strings.TrimSpace(line))
-	}
-	return trimmed
-}
-
-func containsLineSequence(haystack, needle []string) bool {
-	if len(needle) == 0 || len(needle) > len(haystack) {
-		return false
-	}
-	for i := 0; i <= len(haystack)-len(needle); i++ {
-		matched := true
-		for j := range needle {
-			if haystack[i+j] != needle[j] {
-				matched = false
-				break
+// Source comments belong to physical nodes, even when an alias elsewhere
+// keeps the value of an ignored anchor reachable.
+func collectActiveLegacyStrictSkips(root *yaml.Node, includeIgnored bool) map[string]bool {
+	active := make(map[string]bool)
+	read := func(comment string, ignored bool) {
+		if comment == "" {
+			return
+		}
+		paragraphs := splitCommentParagraphs(comment)
+		endsWithBlankLine := strings.HasSuffix(comment, "\n")
+		if ignored && !endsWithBlankLine && len(paragraphs) > 0 {
+			paragraphs = paragraphs[:len(paragraphs)-1]
+		}
+		for _, lines := range paragraphs {
+			key, desc := legacyParagraph(lines, includeIgnored)
+			if key != "" {
+				active[key] = shouldSkipChildren(desc, false)
 			}
 		}
-		if matched {
-			return true
-		}
 	}
-	return false
+	var visit func(*yaml.Node, bool)
+	visit = func(node *yaml.Node, ignored bool) {
+		read(node.HeadComment, ignored)
+		if ignored {
+			return
+		}
+		switch node.Kind {
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				key, value := node.Content[i], node.Content[i+1]
+				hidden := !includeIgnored && isIgnoredEntry(key, value)
+				visit(key, hidden)
+				visit(value, hidden)
+			}
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, child := range node.Content {
+				visit(child, node.Kind == yaml.SequenceNode && !includeIgnored && isIgnored(child))
+			}
+		}
+		read(node.FootComment, false)
+	}
+	visit(root, false)
+	return active
 }
 
-// isOwnedByRemovedNode reports whether an attached legacy comment belongs to a
-// YAML node that was removed by ignore filtering (for example, a child comment
-// inside an ignored parent map or sequence item).
-func isOwnedByRemovedNode(c parsedLegacyComment, rawNodes []*yaml.Node, surviving map[nodePos]bool) bool {
-	if c.isDetached || len(c.lines) == 0 {
-		return false
+func splitCommentParagraphs(comment string) [][]string {
+	var paragraphs [][]string
+	var lines []string
+	for line := range strings.SplitSeq(comment, "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		} else if len(lines) > 0 {
+			paragraphs = append(paragraphs, lines)
+			lines = nil
+		}
 	}
-	needle := trimCommentLines(c.lines)
-	targetLine := c.endLine + 1
-	for _, n := range rawNodes {
-		if n.Line < targetLine {
+	if len(lines) > 0 {
+		paragraphs = append(paragraphs, lines)
+	}
+	return paragraphs
+}
+
+func legacyParagraph(lines []string, includeIgnored bool) (string, ChartValueDescription) {
+	if includeIgnored {
+		lines = stripIgnoreAnnotations(lines)
+	}
+	start := -1
+	for i, line := range lines {
+		if extraRegex.MatchString(line) || rawDescriptionRegex.MatchString(line) {
+			break
+		}
+		if !includeIgnored && ignoreAnnotationRegex.MatchString(line) {
+			return "", ChartValueDescription{}
+		}
+		if start >= 0 || isValueAnnotation(line) {
 			continue
 		}
-		if n.HeadComment != "" && containsLineSequence(attachedHeadCommentLines(n.HeadComment), needle) {
-			return !surviving[nodePos{kind: n.Kind, line: n.Line, col: n.Column}]
-		}
-		// An attached comment cannot skip past a scalar or alias node at or
-		// after targetLine to attach to an unrelated later node.
-		if n.Kind == yaml.ScalarNode || n.Kind == yaml.AliasNode {
-			return false
+		if key, _, ok := splitValueDescriptionLine(line); ok && key != "" {
+			start = i
 		}
 	}
-	return false
+	if start < 0 {
+		return "", ChartValueDescription{}
+	}
+	return parseComment(lines[start:], false)
 }
 
-type sequenceDescriptionRemapper struct {
-	exactRemaps           map[string]string
-	removedRenderPrefixes []string
-	removedStrictPrefixes []string
-	active                map[*yaml.Node]bool
+// Propagate through reverse edges so recursive aliases also see ignored
+// descendants found after the back edge.
+func computeIgnoredSubtrees(root *yaml.Node) map[*yaml.Node]bool {
+	parents := make(map[*yaml.Node][]*yaml.Node)
+	ignored := make(map[*yaml.Node]bool)
+	var mark func(*yaml.Node)
+	mark = func(node *yaml.Node) {
+		if ignored[node] {
+			return
+		}
+		ignored[node] = true
+		for _, parent := range parents[node] {
+			mark(parent)
+		}
+	}
+	var index func(*yaml.Node)
+	index = func(node *yaml.Node) {
+		if node.Alias != nil {
+			parents[node.Alias] = append(parents[node.Alias], node)
+		}
+		for _, child := range node.Content {
+			parents[child] = append(parents[child], node)
+			index(child)
+		}
+	}
+	index(root)
+	for node := range parents {
+		if isIgnored(node) {
+			mark(node)
+		}
+	}
+	return ignored
 }
 
-func collectSequenceDescriptionRemap(root *yaml.Node) *sequenceDescriptionRemapper {
-	if root == nil || len(root.Content) == 0 {
-		return nil
+func reconcileLegacyStrictSkips(root *yaml.Node, descriptions map[string]ChartValueDescription, includeIgnored bool) {
+	active := collectActiveLegacyStrictSkips(root, includeIgnored)
+	var plan skipMoves
+	if !includeIgnored && hasIgnoredNodes(root) && len(root.Content) > 0 {
+		plan = planSkipMoves(root, active)
 	}
-	r := &sequenceDescriptionRemapper{
-		exactRemaps: make(map[string]string),
-		active:      make(map[*yaml.Node]bool),
+	// Clear stale bits before applying moves. A destination can itself be
+	// another item's source, and ordinary descriptions stay at their keys.
+	for key, desc := range descriptions {
+		desc.StrictSkipChildren = active[key] && hasNonEmptyDescription(desc) && !plan.cleared[key] &&
+			!isRemovedSequenceKey(key, plan.removedRender, plan.removedStrict)
+		descriptions[key] = desc
 	}
-	r.walk(root.Content[0], "", "", nil, nil, false, false, false)
-	if len(r.exactRemaps) == 0 && len(r.removedRenderPrefixes) == 0 && len(r.removedStrictPrefixes) == 0 {
-		return nil
+	for _, key := range slices.Sorted(maps.Keys(plan.moved)) {
+		src := descriptions[plan.moved[key]]
+		if !hasNonEmptyDescription(src) {
+			continue
+		}
+		dst := descriptions[key]
+		if !hasNonEmptyDescription(dst) {
+			dst = ChartValueDescription{Description: src.Description}
+		}
+		dst.StrictSkipChildren = true
+		descriptions[key] = dst
 	}
-	return r
 }
 
-func (r *sequenceDescriptionRemapper) walk(
-	node *yaml.Node,
-	oldRender, newRender string,
-	oldStrict, newStrict []string,
-	renderAmbiguous, strictAmbiguous bool,
-	shifted bool,
-) {
-	if node == nil || r.active[node] {
+type skipMoves struct {
+	active, walkPrefixes, cleared map[string]bool
+	moved                         map[string]string
+	removedRender, removedStrict  map[string]bool
+	ignoredSubtree, activeStack   map[*yaml.Node]bool
+}
+
+func planSkipMoves(root *yaml.Node, active map[string]bool) skipMoves {
+	var prefixes map[string]bool
+	for key, skip := range active {
+		if !skip {
+			continue
+		}
+		if prefixes == nil {
+			prefixes = map[string]bool{"": true}
+		}
+		for i, ch := range key {
+			if ch == '.' || ch == '[' {
+				prefixes[key[:i]] = true
+			}
+		}
+	}
+	if prefixes == nil {
+		return skipMoves{}
+	}
+	plan := skipMoves{
+		active:         active,
+		walkPrefixes:   prefixes,
+		cleared:        make(map[string]bool),
+		moved:          make(map[string]string),
+		removedRender:  make(map[string]bool),
+		removedStrict:  make(map[string]bool),
+		ignoredSubtree: computeIgnoredSubtrees(root),
+		activeStack:    make(map[*yaml.Node]bool),
+	}
+	plan.walk(root.Content[0], skipPath{})
+	return plan
+}
+
+type skipPath struct {
+	oldRender, newRender, oldStrict, newStrict string
+	renderAmbiguous, strictAmbiguous, shifted  bool
+}
+
+func (m *skipMoves) remove(p skipPath) {
+	if !p.renderAmbiguous {
+		m.removedRender[p.oldRender] = true
+	}
+	if !p.strictAmbiguous {
+		m.removedStrict[p.oldStrict] = true
+	}
+}
+
+func (m *skipMoves) move(oldKey, newKey string) {
+	m.cleared[newKey] = true
+	if m.active[oldKey] && oldKey != newKey {
+		m.moved[newKey] = oldKey
+		m.cleared[oldKey] = true
+	}
+}
+
+func (m *skipMoves) walk(node *yaml.Node, p skipPath) {
+	if node == nil || m.activeStack[node] || (!p.shifted && !m.ignoredSubtree[node]) {
 		return
 	}
-	r.active[node] = true
-	defer delete(r.active, node)
-
+	// Only named descendants can need another move. Expanding an unrelated
+	// shared anchor at every shifted path can take exponential time.
+	if !m.walkPrefixes[p.oldRender] && !m.walkPrefixes[p.newRender] && !m.walkPrefixes[p.oldStrict] && !m.walkPrefixes[p.newStrict] {
+		return
+	}
+	m.activeStack[node] = true
+	defer delete(m.activeStack, node)
 	switch node.Kind {
 	case yaml.AliasNode:
-		r.walk(node.Alias, oldRender, newRender, oldStrict, newStrict, renderAmbiguous, strictAmbiguous, shifted)
+		m.walk(node.Alias, p)
 	case yaml.MappingNode:
 		for _, entry := range MappingEntries(node) {
+			key := entry.Key.Value
+			next := p
+			next.renderAmbiguous = p.renderAmbiguous || !isUnambiguousRenderKey(key)
+			next.strictAmbiguous = p.strictAmbiguous || !isUnambiguousStrictKey(key)
+			next.oldRender = FormatNextObjectKeyPrefix(p.oldRender, key)
+			next.newRender = FormatNextObjectKeyPrefix(p.newRender, key)
+			next.oldStrict = joinStrictPath(p.oldStrict, key)
+			next.newStrict = joinStrictPath(p.newStrict, key)
 			if entry.hidden {
+				m.remove(next)
 				continue
 			}
-			key := entry.Key.Value
-			nextRenderAmbiguous := renderAmbiguous || !isUnambiguousRenderKey(key)
-			nextStrictAmbiguous := strictAmbiguous || !isUnambiguousStrictKey(key)
-			nextOldRender := FormatNextObjectKeyPrefix(oldRender, key)
-			nextNewRender := FormatNextObjectKeyPrefix(newRender, key)
-			nextOldStrict := childPath(oldStrict, key)
-			nextNewStrict := childPath(newStrict, key)
-			if shifted {
-				if !nextRenderAmbiguous && nextOldRender != nextNewRender {
-					r.exactRemaps[nextOldRender] = nextNewRender
+			if p.shifted {
+				if !next.strictAmbiguous {
+					m.move(next.oldStrict, next.newStrict)
 				}
-				if !nextStrictAmbiguous {
-					oldS := strings.Join(nextOldStrict, ".")
-					newS := strings.Join(nextNewStrict, ".")
-					if oldS != newS {
-						r.exactRemaps[oldS] = newS
-					}
+				if !next.renderAmbiguous {
+					m.cleared[next.newRender] = true
 				}
 			}
-			r.walk(entry.Value, nextOldRender, nextNewRender, nextOldStrict, nextNewStrict, nextRenderAmbiguous, nextStrictAmbiguous, shifted)
+			m.walk(entry.Value, next)
 		}
 	case yaml.SequenceNode:
 		newIdx := 0
 		for oldIdx, child := range node.Content {
-			nextOldRender := FormatNextListKeyPrefix(oldRender, oldIdx)
-			nextOldStrict := childPath(oldStrict, fmt.Sprintf("[%d]", oldIdx))
+			next := p
+			next.oldRender = FormatNextListKeyPrefix(p.oldRender, oldIdx)
+			next.oldStrict = joinStrictPath(p.oldStrict, fmt.Sprintf("[%d]", oldIdx))
 			if isIgnored(child) {
-				if !renderAmbiguous {
-					r.removedRenderPrefixes = append(r.removedRenderPrefixes, nextOldRender)
-				}
-				if !strictAmbiguous {
-					r.removedStrictPrefixes = append(r.removedStrictPrefixes, strings.Join(nextOldStrict, "."))
-				}
+				m.remove(next)
 				continue
 			}
-			nextNewRender := FormatNextListKeyPrefix(newRender, newIdx)
-			nextNewStrict := childPath(newStrict, fmt.Sprintf("[%d]", newIdx))
-			itemShifted := shifted || oldIdx != newIdx
-			if itemShifted && !renderAmbiguous && nextOldRender != nextNewRender {
-				r.exactRemaps[nextOldRender] = nextNewRender
+			next.newRender = FormatNextListKeyPrefix(p.newRender, newIdx)
+			next.newStrict = joinStrictPath(p.newStrict, fmt.Sprintf("[%d]", newIdx))
+			next.shifted = p.shifted || oldIdx != newIdx
+			if next.shifted && !p.renderAmbiguous {
+				m.move(next.oldRender, next.newRender)
 			}
-			r.walk(child, nextOldRender, nextNewRender, nextOldStrict, nextNewStrict, renderAmbiguous, strictAmbiguous, itemShifted)
+			m.walk(child, next)
 			newIdx++
 		}
 	}
 }
 
-func (r *sequenceDescriptionRemapper) apply(descriptions map[string]ChartValueDescription) map[string]ChartValueDescription {
-	if r == nil || len(descriptions) == 0 {
-		return descriptions
+func joinStrictPath(prefix, key string) string {
+	if prefix == "" {
+		return key
 	}
-	remapped := make(map[string]ChartValueDescription, len(descriptions))
-	for key, desc := range descriptions {
-		if newKey, ok := r.exactRemaps[key]; ok {
-			remapped[newKey] = desc
-			continue
-		}
-		if isRemovedSequenceKey(key, r.removedRenderPrefixes, r.removedStrictPrefixes) {
-			continue
-		}
-		remapped[key] = desc
-	}
-	return remapped
+	return prefix + "." + key
 }
 
-func isRemovedSequenceKey(key string, renderPrefixes, strictPrefixes []string) bool {
-	for _, prefix := range renderPrefixes {
-		if key == prefix || strings.HasPrefix(key, prefix+".") || strings.HasPrefix(key, prefix+"[") {
-			return true
-		}
+func isRemovedSequenceKey(key string, render, strict map[string]bool) bool {
+	if render == nil {
+		return false
 	}
-	for _, prefix := range strictPrefixes {
-		if key == prefix || strings.HasPrefix(key, prefix+".") {
+	if render[key] || strict[key] {
+		return true
+	}
+	for i, ch := range key {
+		if (ch == '.' && strict[key[:i]]) || ((ch == '.' || ch == '[') && render[key[:i]]) {
 			return true
 		}
 	}

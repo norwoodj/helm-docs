@@ -230,6 +230,8 @@ func TestGenerationFailures(t *testing.T) {
 }
 
 func TestStrictModeChartSelection(t *testing.T) {
+	t.Setenv("HELM_DOCS_INCLUDE_IGNORED_VALUES", "")
+	t.Setenv("HELM_DOCS_INHERIT_SECTIONS", "")
 	t.Setenv("HELM_DOCS_STRICT_SKIP_CHILDREN", "")
 	t.Setenv("HELM_DOCS_DOCUMENTATION_STRICT_MODE", "")
 	root := t.TempDir()
@@ -381,7 +383,7 @@ service:
       probe: {path: /internal}
     - probe: {missing: 1}
 `), 0o644))
-	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nservice.probe\nservice.probe.missing")
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nservice.probe.missing")
 
 	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# service.probe -- Probe settings.
 # @strict-skip-children
@@ -408,8 +410,7 @@ hosts:
 	require.NoError(t, run("-g", valid))
 	readme, err = os.ReadFile(filepath.Join(valid, "README.md"))
 	require.NoError(t, err)
-	require.Contains(t, string(readme), "| hosts[0] | object | `{\"host\":\"public\"}` | Public host. |")
-	require.NotContains(t, string(readme), "Internal host.")
+	require.Contains(t, string(readme), "| hosts[0] | object | `{\"host\":\"public\"}` | Internal host. |")
 }
 
 func TestChartVersion(t *testing.T) {

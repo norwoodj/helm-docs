@@ -730,6 +730,7 @@ livenessProbe:
 ```
 
 The annotated parent still needs a non-empty description, and other documented parents in the chart keep full strict checks under `-x`.
+For legacy named comments, use `hosts[0]` for list items and dot-separated paths such as `hosts.[0].tls` for map keys. Use inline `# --` comments for paths through empty keys or keys containing dots or brackets.
 
 ### Pre-commit hook
 

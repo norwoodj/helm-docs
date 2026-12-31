@@ -76,14 +76,17 @@ type ChartRequirements struct {
 }
 
 type ChartValueDescription struct {
-	Description        string
-	Default            string
-	Example            string
-	Section            string
-	ValueType          string
-	valueTypeFromTag   bool
-	NotationType       string
-	HasDefault         bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+	Description      string
+	Default          string
+	Example          string
+	Section          string
+	ValueType        string
+	valueTypeFromTag bool
+	NotationType     string
+	HasDefault       bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+	// StrictSkipChildren tells CheckDocumentation to skip descendants of this
+	// documented value. It applies by path in hand-built comment maps and needs
+	// no private state, so copies and JSON round trips preserve the result.
 	StrictSkipChildren bool
 }
 
@@ -380,6 +383,13 @@ func childPath(parent []string, name string) []string {
 	return append(slices.Clone(parent), name)
 }
 
+func isValueAnnotation(line string) bool {
+	return defaultValueRegex.MatchString(line) || exampleValueRegex.MatchString(line) ||
+		sectionRegex.MatchString(line) || valueTypeTagRegex.MatchString(line) ||
+		valueNotationTypeRegex.MatchString(line) || malformedValueTypeTagRegex.MatchString(line) ||
+		malformedStrictSkipChildrenRegex.MatchString(line)
+}
+
 func parseChartValuesFileComments(valuesPath string, contents []byte, values *yaml.Node, lintingConfig ChartValuesDocumentationParsingConfig) (map[string]ChartValueDescription, map[string]string, error) {
 	// Extra sections are collected in their own buffer, so an @extra block that
 	// follows a value description (and its @default, @section, ...) doesn't
@@ -389,13 +399,11 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 	currentExtraLine := 0
 	extraLines := make([]string, 0)
 	keyToDescriptions := make(map[string]ChartValueDescription)
-	parsedComments := make([]parsedLegacyComment, 0)
 	scanner := bufio.NewScanner(bytes.NewReader(contents))
 	// A single-line file without a trailing newline needs one extra byte to detect EOF.
 	scanner.Buffer(nil, len(contents)+1)
 	foundValuesComment := false
 	includeIgnored := viper.GetBool("include-ignored-values")
-	commentBlockIgnored := false
 	inValueComment := false
 	inRaw := false
 	commentLines := make([]string, 0)
@@ -409,7 +417,6 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		// Lines inside | or > are part of the value. An indented "# @extra" there
 		// is script text, not a documentation comment.
 		if blockScalar.feed(currentLine) {
-			commentBlockIgnored = false
 			inValueComment = false
 			inRaw = false
 			continue
@@ -422,9 +429,6 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 			currentExtra = match[1]
 			currentExtraLine = currentLineIdx + 1
 			extraLines = make([]string, 0)
-			if !foundValuesComment {
-				commentBlockIgnored = false
-			}
 			inValueComment = false
 			inRaw = false
 			continue
@@ -457,19 +461,14 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		// If we've not yet found a values comment with a key name, try and find one on each line
 		if !foundValuesComment {
 			if !commentContinuationRegex.MatchString(currentLine) {
-				commentBlockIgnored = false
 				inValueComment = false
 				inRaw = false
 				continue
 			}
 			if !inRaw && ignoreAnnotationRegex.MatchString(currentLine) {
-				commentBlockIgnored = true
 				continue
 			}
-			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
-				sectionRegex.MatchString(currentLine) || valueTypeTagRegex.MatchString(currentLine) ||
-				valueNotationTypeRegex.MatchString(currentLine) || malformedValueTypeTagRegex.MatchString(currentLine) ||
-				malformedStrictSkipChildrenRegex.MatchString(currentLine) {
+			if inRaw || isValueAnnotation(currentLine) {
 				continue
 			}
 			key, _, ok := splitValueDescriptionLine(currentLine)
@@ -498,26 +497,22 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		commentContinuationMatch := commentContinuationRegex.FindStringSubmatch(currentLine)
 
 		if len(defaultCommentMatch) > 1 || len(sectionCommentMatch) > 1 || len(commentContinuationMatch) > 1 {
-			if !inRaw && ignoreAnnotationRegex.MatchString(currentLine) {
-				commentBlockIgnored = true
-			}
 			commentLines = append(commentLines, currentLine)
 			continue
 		}
 
 		// If we haven't continued by this point, we didn't match any of the comment formats we want, so we need to add
 		// the in progress value to the map, and reset to looking for a new key
-		if includeIgnored || !commentBlockIgnored {
-			parsedComments = append(parsedComments, parsedLegacyComment{
-				lines:      commentLines,
-				endLine:    currentLineIdx,
-				isDetached: strings.TrimSpace(currentLine) == "",
-			})
+		if includeIgnored {
+			commentLines = stripIgnoreAnnotations(commentLines)
+		}
+		key, description := ParseComment(commentLines)
+		if key != "" {
+			keyToDescriptions[key] = description
 		}
 
 		commentLines = make([]string, 0)
 		foundValuesComment = false
-		commentBlockIgnored = false
 		inValueComment = false
 		inRaw = false
 	}
@@ -530,42 +525,21 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 		return nil, nil, err
 	}
 
+	hasLegacySkip := false
+	for _, desc := range keyToDescriptions {
+		if desc.StrictSkipChildren {
+			hasLegacySkip = true
+			break
+		}
+	}
 	if includeIgnored {
 		filterIgnoredValues(values, true)
-		for _, c := range parsedComments {
-			lines := stripIgnoreAnnotations(c.lines)
-			key, description := ParseComment(lines)
-			if key != "" {
-				keyToDescriptions[key] = description
-			}
-		}
-	} else {
-		var (
-			rawNodes     []*yaml.Node
-			survivingPos map[nodePos]bool
-			seqRemap     *sequenceDescriptionRemapper
-		)
-		if hasIgnoredNodes(values) {
-			if len(parsedComments) > 0 {
-				collectPhysicalNodes(values, &rawNodes)
-				seqRemap = collectSequenceDescriptionRemap(values)
-			}
-			removeIgnoredValues(values)
-			if len(parsedComments) > 0 {
-				survivingPos = make(map[nodePos]bool)
-				collectReachableNodePositions(values, make(map[*yaml.Node]bool), survivingPos)
-			}
-		}
-		for _, c := range parsedComments {
-			if survivingPos != nil && isOwnedByRemovedNode(c, rawNodes, survivingPos) {
-				continue
-			}
-			key, description := ParseComment(c.lines)
-			if key != "" {
-				keyToDescriptions[key] = description
-			}
-		}
-		keyToDescriptions = seqRemap.apply(keyToDescriptions)
+	}
+	if hasLegacySkip {
+		reconcileLegacyStrictSkips(values, keyToDescriptions, includeIgnored)
+	}
+	if !includeIgnored {
+		removeIgnoredValues(values)
 	}
 
 	if err := CheckDocumentation(values, keyToDescriptions, lintingConfig); err != nil {
