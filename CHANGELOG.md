@@ -1,21 +1,32 @@
 ## Unreleased
 
+### Upgrade notes
+
+- Sectioned charts that use `@example` and were previously generated with `v1.17.0-rc1` or `v1.17.0-rc2` now omit the empty `Example` column from sections without examples, including `Other Values` ([#466](https://github.com/norwoodj/helm-docs/issues/466), [#469](https://github.com/norwoodj/helm-docs/pull/469)).
+
 ### Features
 
-- Add `# @strict-skip-children` to skip strict checks beneath an individual documented map, list, or list item without enabling `--strict-skip-children` chart-wide ([#467](https://github.com/norwoodj/helm-docs/issues/467)).
-- Add standalone `# @type -- <type>` metadata tag to set the displayed `Type` column without changing default-value formatting ([#468](https://github.com/norwoodj/helm-docs/issues/468)).
-- Allow section-only containers (`# @section -- <Name>`) on maps and lists of maps under strict mode when `--inherit-sections` is enabled ([#464](https://github.com/norwoodj/helm-docs/issues/464)).
-- Add `--omit-parent-defaults` to omit generated defaults for documented maps and lists when each direct child has its own row ([#463](https://github.com/norwoodj/helm-docs/issues/463)).
-- Add `--null-default` to display generated YAML null and empty defaults in Markdown as `nil` (the default) or `null` ([#465](https://github.com/norwoodj/helm-docs/issues/465)).
+- Add `# @strict-skip-children` to skip strict checks beneath an individual documented map, list, or list item without enabling `--strict-skip-children` chart-wide ([#467](https://github.com/norwoodj/helm-docs/issues/467), [#472](https://github.com/norwoodj/helm-docs/pull/472), @salerocky).
+- Add a standalone `# @type -- <type>` metadata tag to set the displayed `Type` column without changing default-value formatting or putting a `(type)` prefix in the description comment ([#468](https://github.com/norwoodj/helm-docs/issues/468), [#473](https://github.com/norwoodj/helm-docs/pull/473), @salerocky).
+- Allow section-only `# @section -- <Name>` containers on non-empty maps and lists of non-empty maps under strict mode when `--inherit-sections` is enabled ([#464](https://github.com/norwoodj/helm-docs/issues/464), [#474](https://github.com/norwoodj/helm-docs/pull/474), @salerocky).
+- Add `--omit-parent-defaults` to omit generated defaults on documented maps and lists when each direct child has its own visible row ([#463](https://github.com/norwoodj/helm-docs/issues/463), [#470](https://github.com/norwoodj/helm-docs/pull/470), @salerocky).
+- Add `--null-default` (`nil` or `null`, default `nil`) to choose how generated YAML null and empty defaults render in Markdown tables ([#465](https://github.com/norwoodj/helm-docs/issues/465), [#476](https://github.com/norwoodj/helm-docs/pull/476), @leninworld).
 
 ### Fixes
 
-- Show the Example column only in values sections that have an example in Markdown and HTML tables ([#466](https://github.com/norwoodj/helm-docs/issues/466)).
-- Like normal generation, `--check` and `--chart-version` now skip charts without the default `values.yaml` during automatic discovery. Explicitly selecting such a chart with `-g` or specifying a missing file with `-f` still causes an error ([#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891), [#437](https://github.com/norwoodj/helm-docs/pull/437)).
+- Show the `Example` column only in values sections that contain an example in Markdown and HTML tables, including `Other Values` ([#466](https://github.com/norwoodj/helm-docs/issues/466), [#469](https://github.com/norwoodj/helm-docs/pull/469), @leninworld).
+- Skip charts without the default `values.yaml` during automatic discovery in `--check` and `--chart-version`, matching normal generation. Explicitly selecting such a chart with `-g` or specifying a missing file with `-f` still returns an error ([#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891), [#437](https://github.com/norwoodj/helm-docs/pull/437), [#483](https://github.com/norwoodj/helm-docs/pull/483), @spencercjh).
 
 ### Docs
 
-- Document that `##` continuation lines are skipped outside `@raw` blocks in `README.md` and `skills/helm-docs/SKILL.md`, and add `1.17.0-rc1` upgrade notes to `CHANGELOG.md` ([#148](https://github.com/norwoodj/helm-docs/issues/148), [#427](https://github.com/norwoodj/helm-docs/pull/427), [#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891)).
+- Document that `##` continuation lines are skipped outside `@raw` blocks in `README.md` and `skills/helm-docs/SKILL.md`, and add `1.17.0-rc1` upgrade notes to `CHANGELOG.md` ([#148](https://github.com/norwoodj/helm-docs/issues/148), [#427](https://github.com/norwoodj/helm-docs/pull/427), [#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891), [#484](https://github.com/norwoodj/helm-docs/pull/484), @spencercjh).
+- Add [`AGENTS.md`](AGENTS.md) with testing, example-chart, licensing, and DCO guidelines for coding agents ([#481](https://github.com/norwoodj/helm-docs/pull/481), @spencercjh).
+
+### Release and maintenance
+
+- Add example charts (`value-annotations`, `yaml-merge-keys`, `custom-template-features`, `empty-values-comments`), extend `umbrella` and `special-characters`, and add CLI integration tests against copied example charts ([#479](https://github.com/norwoodj/helm-docs/pull/479), @spencercjh).
+- Disable Go VCS stamping (`-buildvcs=false`) when generating and checking example charts so tagged builds do not introduce version-footer diffs ([#461](https://github.com/norwoodj/helm-docs/pull/461), @spencercjh).
+- Automate issue and PR triage labeling, stale-item checks, and `needs-license-dco` synchronization in GitHub Actions ([#477](https://github.com/norwoodj/helm-docs/pull/477), [#478](https://github.com/norwoodj/helm-docs/pull/478), [#482](https://github.com/norwoodj/helm-docs/pull/482), @spencercjh).
 
 ## 1.17.0-rc2 (2026-12-30)
 
@@ -39,10 +50,10 @@ Release: [`v1.17.0-rc1`](https://github.com/norwoodj/helm-docs/releases/tag/v1.1
 
 ### Upgrade notes
 
-- Continuation lines starting with `##` in value descriptions (outside `@raw` blocks) are ignored again. Charts that relied on `v1.10`–`v1.16.1` behavior to include `##` lines in generated descriptions will drop those lines on regeneration. To keep that text, change normal continuations to `# `, write `# ## Heading` for a literal `##` (such as a Markdown heading), or use `# @raw` for multi-line blocks (inside `@raw`, helm-docs strips one leading `#` and optional space per line, so `## text` renders as `# text`) ([#148](https://github.com/norwoodj/helm-docs/issues/148), [#427](https://github.com/norwoodj/helm-docs/pull/427), [#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891)).
+- Outside `@raw` blocks, continuation lines starting with `##` in value descriptions are ignored again. Regenerating charts that relied on `v1.10`–`v1.16.1` drops those lines. To keep them, change normal continuations to `# `, write `# ## Heading` for a literal `##`, or use `# @raw` for multi-line blocks (where helm-docs strips one leading `#` and optional space per line, so `## text` renders as `# text`) ([#148](https://github.com/norwoodj/helm-docs/issues/148), [#427](https://github.com/norwoodj/helm-docs/pull/427), [#460](https://github.com/norwoodj/helm-docs/issues/460#issuecomment-8246773891)).
 - Markdown values tables now escape `|` in keys, types, defaults, and descriptions ([#171](https://github.com/norwoodj/helm-docs/issues/171), [#118](https://github.com/norwoodj/helm-docs/issues/118)), and the Requirements table adds a `Condition` column when any dependency sets `condition` ([#174](https://github.com/norwoodj/helm-docs/issues/174)).
 - Strict mode (`-x`) now recognizes inline `# --` descriptions directly above keys ([#228](https://github.com/norwoodj/helm-docs/issues/228)) and exits nonzero when selected charts have undocumented keys ([#169](https://github.com/norwoodj/helm-docs/issues/169)). Documentation generation failures now also exit nonzero ([#349](https://github.com/norwoodj/helm-docs/issues/349)).
-- `--ignore-file` now resolves rules relative to the directory containing the selected ignore file; an ignore file in a subdirectory applies only to that subtree ([#206](https://github.com/norwoodj/helm-docs/issues/206)).
+- `--ignore-file` now resolves rules relative to the directory containing the selected ignore file. An ignore file in a subdirectory applies only to that subtree ([#206](https://github.com/norwoodj/helm-docs/issues/206)).
 
 ### Features
 
