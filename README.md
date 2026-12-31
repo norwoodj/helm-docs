@@ -100,6 +100,8 @@ With Go 1.27 or later, use `go install` to install the latest tagged release.
 go install github.com/norwoodj/helm-docs/cmd/helm-docs@latest
 ```
 
+To test a pre-release (release candidate), install the RC tag instead of `latest` (for example `@v1.17.0-rc2`). Pre-releases are listed on [GitHub Releases](https://github.com/norwoodj/helm-docs/releases) and do not replace the `latest` tag.
+
 For unreleased features, check out `master` and build the binary from the repository root.
 
 ```bash
