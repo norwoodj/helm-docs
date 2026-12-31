@@ -271,3 +271,112 @@ func TestParseCommentEmptyDefault(t *testing.T) {
 	assert.True(t, c.HasDefault)
 	assert.Empty(t, buf.String())
 }
+
+func TestParseCommentTypeTag(t *testing.T) {
+	t.Run("standalone @type after inline description", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# -- Fixed NodePort number.",
+			"  #  @type   --   int  ",
+			"# @default -- 30080",
+			"# @section -- Service",
+		})
+		assert.Equal(t, "", key)
+		assert.Equal(t, "Fixed NodePort number.", c.Description)
+		assert.Equal(t, "int", c.ValueType)
+		assert.Equal(t, "", c.NotationType)
+		assert.Equal(t, "30080", c.Default)
+		assert.Equal(t, "Service", c.Section)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("standalone @type in legacy named comment", func(t *testing.T) {
+		buf := captureWarnings(t)
+		key, c := helm.ParseComment([]string{
+			"# service.nodePort -- Fixed NodePort number.",
+			"# @type -- int",
+		})
+		assert.Equal(t, "service.nodePort", key)
+		assert.Equal(t, "Fixed NodePort number.", c.Description)
+		assert.Equal(t, "int", c.ValueType)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("inline (type) takes precedence over @type", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- (string) Fixed NodePort number.",
+			"# @type -- int",
+			"# @notationType -- yaml",
+		})
+		assert.Equal(t, "Fixed NodePort number.", c.Description)
+		assert.Equal(t, "string", c.ValueType)
+		assert.Equal(t, "yaml", c.NotationType)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("later @type overwrites earlier @type when no inline type", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- Custom field.",
+			"# @type -- string",
+			"# @type -- list/csv",
+		})
+		assert.Equal(t, "Custom field.", c.Description)
+		assert.Equal(t, "list/csv", c.ValueType)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("malformed @type warns and does not set ValueType", func(t *testing.T) {
+		for _, line := range []string{"# @type --", "# @type --   ", "# @type int", "# @type"} {
+			buf := captureWarnings(t)
+			_, c := helm.ParseComment([]string{
+				"# -- Fixed NodePort number.",
+				line,
+			})
+			assert.Equal(t, "", c.ValueType, "line %q", line)
+			assert.Contains(t, buf.String(), "Malformed @type annotation", "line %q", line)
+		}
+	})
+
+	t.Run("raw block parses valid @type and ignores malformed @type warning", func(t *testing.T) {
+		buf := captureWarnings(t)
+		_, c := helm.ParseComment([]string{
+			"# -- Raw example.",
+			"# @raw",
+			"# @type int",
+			"# @type -- string/custom",
+		})
+		assert.Equal(t, "string/custom", c.ValueType)
+		assert.Equal(t, "Raw example.\n@type int", c.Description)
+		assert.Empty(t, buf.String())
+	})
+
+	t.Run("chart parsing does not treat @type as legacy key", func(t *testing.T) {
+		buf := captureWarnings(t)
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "Chart.yaml"), []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(`service:
+  # -- Fixed NodePort number.
+  # @type -- int
+  nodePort: null
+
+  # -- Malformed type tag test.
+  # @type --
+  otherPort: null
+
+  # service.legacyPort -- Legacy port description.
+  # @type -- int
+  legacyPort: null
+`), 0o600))
+		viper.Set("values-file", "values.yaml")
+		t.Cleanup(viper.Reset)
+
+		info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
+		require.NoError(t, err)
+		assert.NotContains(t, info.ChartValuesDescriptions, "@type")
+		assert.Equal(t, "int", info.ChartValuesDescriptions["service.legacyPort"].ValueType)
+		assert.Equal(t, "Legacy port description.", info.ChartValuesDescriptions["service.legacyPort"].Description)
+		assert.Empty(t, buf.String())
+	})
+}

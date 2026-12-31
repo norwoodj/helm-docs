@@ -463,3 +463,64 @@ legacyObject:
 	assert.Contains(t, html.String(), "<td>emptyString</td>\n\t\t\t<td>string</td>\n\t\t\t<td><pre lang=\"json\">\n\"\"\n</pre>\n</td>")
 	assert.Contains(t, html.String(), "<td>resources.limits</td>\n\t\t\t<td>object</td>\n\t\t\t<td><pre lang=\"json\">\n{}\n</pre>\n</td>")
 }
+
+func TestStandaloneTypeTagTables(t *testing.T) {
+	root := t.TempDir()
+	files := map[string][]byte{
+		filepath.Join(root, "Chart.yaml"): []byte("apiVersion: v2\nname: demo\nversion: 0.1.0\n"),
+		filepath.Join(root, "values.yaml"): []byte(`service:
+  # -- Fixed NodePort number.
+  # @type -- int
+  nodePort: null
+
+  # -- Port number with explicit type tag.
+  # @type -- int/port
+  port: 80
+
+  # -- (string) Inline type takes precedence over @type.
+  # @type -- int
+  inlineWins: null
+
+  # -- @type takes precedence over @notationType.
+  # @type -- int
+  # @notationType -- yaml
+  tagWins: 443
+
+  # service.legacyPort -- Legacy NodePort number.
+  # @type -- int
+  legacyPort: null
+`),
+	}
+
+	info, err := helm.ParseArchivedChart(root, files)
+	require.NoError(t, err)
+
+	rows, err := getSortedValuesTableRows(info.ChartValues.Content[0], info.ChartValuesDescriptions)
+	require.NoError(t, err)
+
+	tpl, err := newChartDocumentationTemplate(info, root, nil, "flat-square")
+	require.NoError(t, err)
+
+	data := chartTemplateData{Values: rows}
+	var md, html strings.Builder
+	require.NoError(t, tpl.ExecuteTemplate(&md, "chart.valuesTableMd", data))
+	require.NoError(t, tpl.ExecuteTemplate(&html, "chart.valuesTableHtml", data))
+
+	mdOut := md.String()
+	assert.Contains(t, mdOut, "| service.nodePort | int | `nil` | Fixed NodePort number. |")
+	assert.Contains(t, mdOut, "| service.port | int/port | `80` | Port number with explicit type tag. |")
+	assert.Contains(t, mdOut, "| service.inlineWins | string | `nil` | Inline type takes precedence over @type. |")
+	assert.Contains(t, mdOut, "| service.tagWins | int | 443 | @type takes precedence over @notationType. |")
+	assert.Contains(t, mdOut, "| service.legacyPort | int | `nil` | Legacy NodePort number. |")
+	assert.NotContains(t, mdOut, "@type --")
+
+	htmlOut := html.String()
+	assert.Contains(t, htmlOut, "<td>service.nodePort</td>")
+	assert.Contains(t, htmlOut, "<td>int</td>")
+	assert.Contains(t, htmlOut, "<td>Fixed NodePort number.</td>")
+	assert.Contains(t, htmlOut, "<td>int/port</td>")
+	assert.Contains(t, htmlOut, "<pre lang=\"json\">\n80\n</pre>")
+	assert.Contains(t, htmlOut, "<pre lang=\"yaml\">\n443\n</pre>")
+	assert.NotContains(t, htmlOut, "<pre lang=\"int/port\">")
+	assert.NotContains(t, htmlOut, "@type --")
+}

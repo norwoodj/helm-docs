@@ -1010,6 +1010,21 @@ func runReviewRegressionFixture(t *testing.T, values string, args ...string) (st
 	return string(doc), nil
 }
 
+func TestStandaloneTypePreservesLegacyPaths(t *testing.T) {
+	doc, err := runReviewRegressionFixture(t, `# @type-custom -- Custom configuration.
+"@type-custom": true
+# @section-custom -- Custom section key.
+"@section-custom": true
+# -- Fixed port.
+# @type -- int
+port: null
+`, "-x")
+	require.NoError(t, err, "legacy keys must remain documented")
+	require.Contains(t, doc, "Custom configuration.")
+	require.Contains(t, doc, "Custom section key.")
+	require.Contains(t, doc, "| port | int | `nil` | Fixed port. |")
+}
+
 func TestSectionOnlyDirectListOfMaps(t *testing.T) {
 	for _, tc := range []struct{ name, values, missing string }{
 		{"nested_list", "# @section -- Hosts\nhosts:\n  -\n    -\n      # -- Hostname.\n      name: example.com\n", "hosts"},

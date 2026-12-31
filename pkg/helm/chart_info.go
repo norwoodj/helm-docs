@@ -22,19 +22,21 @@ var (
 	emptyValuesDocumentRegex = regexp.MustCompile("^\uFEFF?" + yamlSpaceOrComments +
 		"---" + yamlSpaceOrComments +
 		"(\\.\\.\\." + yamlSpaceOrComments + ")?$")
-	schemaAnnotationRegex    = regexp.MustCompile(`^\s*#\s+@schema(\s|$)`)
-	ignoreAnnotationRegex    = regexp.MustCompile(`^\s*#\s*@ignored?(\s|$)`)
-	rawDescriptionRegex      = regexp.MustCompile(`^\s*#\s+@raw`)
-	commentContinuationRegex = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
-	defaultValueRegex        = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
-	exampleValueRegex        = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
-	valueTypeRegex           = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
-	valueNotationTypeRegex   = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
-	sectionRegex             = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
-	extraRegex               = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
-	extraContinuationRegex   = regexp.MustCompile(`^\s*# ?(.*)$`)
-	malformedValueTagRegex   = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
-	malformedExtraTagRegex   = regexp.MustCompile(`^\s*#\s+@extra\b`)
+	schemaAnnotationRegex      = regexp.MustCompile(`^\s*#\s+@schema(\s|$)`)
+	ignoreAnnotationRegex      = regexp.MustCompile(`^\s*#\s*@ignored?(\s|$)`)
+	rawDescriptionRegex        = regexp.MustCompile(`^\s*#\s+@raw`)
+	commentContinuationRegex   = regexp.MustCompile(`^\s*#(\s?)(.*)$`)
+	defaultValueRegex          = regexp.MustCompile(`^\s*#\s+@default\s+--(?:\s+(\S.*))?\s*$`)
+	exampleValueRegex          = regexp.MustCompile(`^\s*#\s+@example\s+--\s+(\S.*)$`)
+	valueTypeRegex             = regexp.MustCompile(`^\((.*?)\)\s*(.*)$`)
+	valueTypeTagRegex          = regexp.MustCompile(`^\s*#\s+@type\s+--\s+(\S.*?)\s*$`)
+	valueNotationTypeRegex     = regexp.MustCompile(`^\s*#\s+@notationType\s+--\s+(\S.*)$`)
+	sectionRegex               = regexp.MustCompile(`^\s*#\s+@section\s+--\s+(\S.*)$`)
+	extraRegex                 = regexp.MustCompile(`^\s*#\s+@extra\s+--\s+(\S.*)$`)
+	extraContinuationRegex     = regexp.MustCompile(`^\s*# ?(.*)$`)
+	malformedValueTagRegex     = regexp.MustCompile(`^\s*#\s+@(default|example|section|notationType)\b`)
+	malformedValueTypeTagRegex = regexp.MustCompile(`^\s*#\s+@(type)(\s|$)`)
+	malformedExtraTagRegex     = regexp.MustCompile(`^\s*#\s+@extra\b`)
 )
 
 type ChartMetaMaintainer struct {
@@ -72,13 +74,24 @@ type ChartRequirements struct {
 }
 
 type ChartValueDescription struct {
-	Description  string
-	Default      string
-	Example      string
-	Section      string
-	ValueType    string
-	NotationType string
-	HasDefault   bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+	Description      string
+	Default          string
+	Example          string
+	Section          string
+	ValueType        string
+	valueTypeFromTag bool
+	NotationType     string
+	HasDefault       bool // set by @default parsing (including empty @default); callers should check HasExplicitDefault()
+}
+
+// PreferredValueType resolves explicit types across comment styles.
+// Inline types outrank standalone @type tags. The receiver retains
+// precedence when both descriptions specify the same annotation kind.
+func (c ChartValueDescription) PreferredValueType(fallback ChartValueDescription) string {
+	if c.ValueType == "" || (c.valueTypeFromTag && fallback.ValueType != "" && !fallback.valueTypeFromTag) {
+		return fallback.ValueType
+	}
+	return c.ValueType
 }
 
 // HasExplicitDefault reports whether an explicit default value was configured,
@@ -436,7 +449,8 @@ func parseChartValuesFileComments(valuesPath string, contents []byte, values *ya
 				continue
 			}
 			if inRaw || defaultValueRegex.MatchString(currentLine) || exampleValueRegex.MatchString(currentLine) ||
-				sectionRegex.MatchString(currentLine) || valueNotationTypeRegex.MatchString(currentLine) {
+				sectionRegex.MatchString(currentLine) || valueTypeTagRegex.MatchString(currentLine) ||
+				valueNotationTypeRegex.MatchString(currentLine) || malformedValueTypeTagRegex.MatchString(currentLine) {
 				continue
 			}
 			key, _, ok := splitValueDescriptionLine(currentLine)

@@ -52,12 +52,13 @@ extraVolumes:
   - name: cache
 ```
 
-### Metadata tags (`@default`, `@example`, `@section`, `@extra`)
+### Metadata tags (`@default`, `@type`, `@example`, `@section`, `@extra`)
 
 Write metadata as `# @tag -- value`. Whitespace around the tag and `--` is flexible. Malformed tags trigger warnings and can leak into `Description` or be ignored when standalone. Only `@default` accepts an empty value.
 
 - Put `# @default -- <value>` after the description to override `Default`. Use `# @default --` for a blank cell where supported (through `v1.17.0-rc1` this triggers a warning). Markdown renders the override as written. The built-in HTML renderer parses backtick-wrapped defaults as JSON, so leave prose unquoted to avoid `null`.
   - Use `--omit-parent-defaults` to omit generated JSON defaults for documented maps and lists when each direct child has its own row. Explicit `@default` overrides and `@notationType` values are preserved.
+- `# @type -- <type>` sets the displayed `Type` column in Markdown and HTML tables without changing default-value formatting or prefixing `Description` with `(type)`. Precedence is `# -- (type)` > `# @type --` > `# @notationType --`.
 - `# @example -- <text>` adds a single-line example after a value description. The Example column appears when at least one displayed value has an example. Sectioned tables decide this per section, including **Other Values**.
 - `# @section -- <Section Name>`: Groups rows under `### <Section Name>` tables. Once any key uses `@section`, un-sectioned values move under `### Other Values`, which is always rendered after all named sections.
   - With `--inherit-sections`, children and list items inherit the nearest parent section unless they specify their own. Place just `# @section -- <Name>` above a map or list to group its children without adding a parent row.
@@ -89,8 +90,8 @@ replicas: 1
 
 ### Other tags (`@raw`, `@notationType`, `@ignored`)
 
-- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @example --`, `# @section --`, and `# @notationType --` lines are still parsed as metadata tags.
-- `# @notationType -- <type>`: Recognized only in new-style `# --` comments. Overrides `Type` unless `(type)` is specified. Formats scalar values (`int`, `float`, `bool`) directly and preserves YAML float literals (`1.0`, `.inf`) under `yaml` without leaking inline YAML comments. Pair with a matching HTML or custom renderer for multiline defaults.
+- `# @raw`: Place after the first description line (`# --` or `# key --`) to preserve newlines and indentation. Intended for HTML values tables (`chart.valuesSectionHtml`), not standard Markdown tables. Literal `# --` lines and malformed tag text inside `@raw` bodies stay in the description without triggering warnings, while valid `# @default --`, `# @type --`, `# @example --`, `# @section --`, and `# @notationType --` lines are still parsed as metadata tags.
+- `# @notationType -- <type>`: Recognized only in new-style `# --` comments. Overrides `Type` unless `(type)` or `# @type --` is specified. Formats scalar values (`int`, `float`, `bool`) directly and preserves YAML float literals (`1.0`, `.inf`) under `yaml` without leaking inline YAML comments. Pair with a matching HTML or custom renderer for multiline defaults.
 - Place `# @ignore` or `# @ignored` directly above a key to exclude that path and its subtree from generated documentation and strict validation. Values referenced through a visible YAML alias or merge can still appear under another path. Avoid writing `@ignore` in prose above a key you want documented because the parser scans the entire head comment.
   - Use `helm-docs --include-ignored-values -o README.internal.md` to include ignored subtrees in internal docs. With `-x`, strict validation also checks these values.
 
@@ -162,7 +163,7 @@ With `-u`, set `-c` to include parent and subcharts and select the parent with `
 | Symptom | What to check |
 |---------|---------------|
 | Only the last description line appears | Look for repeated `# --` markers on continuations. |
-| Tag text appears in `Description` | Check stderr for malformed `@default`, `@section`, or `@notationType` syntax. |
+| Tag text appears in `Description` | Check stderr for malformed `@default`, `@type`, `@example`, `@section`, or `@notationType` syntax. |
 | Value tags appear in an extra section | Check whether `@extra` precedes the tags. |
 | Missing `### <Title>` | Check `@extra` warnings and the `chart.extras` call in the template. |
 | Lost description or stray `@extra` text | Check blank lines and standalone blocks between keys. |
