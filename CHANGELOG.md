@@ -3,6 +3,11 @@
 ### Features
 
 - Add standalone `# @type -- <type>` metadata tag to set the displayed `Type` column without changing default-value formatting ([#468](https://github.com/norwoodj/helm-docs/issues/468)).
+- Add `--omit-parent-defaults` to omit generated defaults for documented maps and lists when each direct child has its own row ([#463](https://github.com/norwoodj/helm-docs/issues/463)).
+
+### Fixes
+
+- Show the Example column only in values sections that have an example in Markdown and HTML tables ([#466](https://github.com/norwoodj/helm-docs/issues/466)).
 
 ## 1.17.0-rc2 (2026-12-30)
 

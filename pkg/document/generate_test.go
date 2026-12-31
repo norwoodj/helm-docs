@@ -77,7 +77,7 @@ func TestEmptyValuesDocument(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "values.yaml"), []byte(input), 0o600))
 		info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{StrictMode: true})
 		require.NoError(t, err)
-		return getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+		return getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, false)
 	}
 
 	for _, input := range []string{

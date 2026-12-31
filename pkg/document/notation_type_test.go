@@ -48,7 +48,7 @@ config:
 	info, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{})
 	require.NoError(t, err)
 
-	rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions)
+	rows, err := getUnsortedValueRows(info.ChartValues, info.ChartValuesDescriptions, false)
 	require.NoError(t, err)
 	require.Len(t, rows, 7)
 

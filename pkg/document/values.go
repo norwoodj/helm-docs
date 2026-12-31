@@ -238,9 +238,15 @@ func createValueRow(
 }
 
 type valueRowOptions struct {
-	documentLeafNodes bool
-	inheritSections   bool
-	section           string
+	documentLeafNodes     bool
+	inheritSections       bool
+	omitParentDefaults    bool
+	ignoreNonDescriptions bool
+	section               string
+}
+
+func isRowVisible(row valueRow, ignoreNonDescriptions bool) bool {
+	return !ignoreNonDescriptions || row.Description != "" || row.AutoDescription != ""
 }
 
 func createValueRowsFromList(
@@ -250,25 +256,26 @@ func createValueRowsFromList(
 	keysToDescriptions map[string]helm.ChartValueDescription,
 	options valueRowOptions,
 	autoDescription helm.ChartValueDescription,
-) ([]valueRow, error) {
+) ([]valueRow, bool, error) {
 	description, hasDescription := keysToDescriptions[prefix]
 
 	// If we encounter an empty list, it should be documented if no parent object or list had a description or if this
 	// list has a description
 	if len(values.Content) == 0 {
 		if !options.documentLeafNodes && !hasDescription && autoDescription.Description == "" {
-			return []valueRow{}, nil
+			return []valueRow{}, false, nil
 		}
 
 		emptyListRow, err := createValueRow(prefix, make([]interface{}, 0), description, autoDescription, key.Column, key.Line)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
-		return []valueRow{emptyListRow}, nil
+		return []valueRow{emptyListRow}, isRowVisible(emptyListRow, options.ignoreNonDescriptions), nil
 	}
 
 	valueRows := make([]valueRow, 0)
+	hasParentRow := false
 
 	// We have a nonempty list with a description, document it, and mark that leaf nodes underneath it should not be
 	// documented without descriptions
@@ -277,10 +284,11 @@ func createValueRowsFromList(
 		listRow, err := createValueRow(prefix, jsonableObject, description, autoDescription, key.Column, key.Line)
 
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		valueRows = append(valueRows, listRow)
+		hasParentRow = true
 		options.documentLeafNodes = false
 	} else if hasDescription || (autoDescription.Description != "" && autoDescription.NotationType != "") {
 		// If it has NotationType described, then use that
@@ -291,13 +299,13 @@ func createValueRowsFromList(
 		case yamlType:
 			notationValue, err = yaml.Marshal(values)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 
 			listRow, err = createValueRow(prefix, notationValue, description, autoDescription, key.Column, key.Line)
 
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		default:
 			// Any other case means we let the template renderer to decide how to
@@ -308,27 +316,37 @@ func createValueRowsFromList(
 			listRow, err = createValueRow(prefix, notationValue, description, autoDescription, key.Column, key.Line)
 
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 
 		valueRows = append(valueRows, listRow)
+		hasParentRow = true
 		options.documentLeafNodes = false
 	}
 
 	// Generate documentation rows for all list items and their potential sub-fields
+	allChildrenCovered := true
 	for i, v := range values.Content {
 		nextPrefix := helm.FormatNextListKeyPrefix(prefix, i)
-		valueRowsForListField, err := createValueRowsFromField(nextPrefix, v, v, keysToDescriptions, options)
+		valueRowsForListField, childCovered, err := createValueRowsFromFieldWithCoverage(nextPrefix, v, v, keysToDescriptions, options)
 
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
+		if !childCovered {
+			allChildrenCovered = false
+		}
 		valueRows = append(valueRows, valueRowsForListField...)
 	}
 
-	return valueRows, nil
+	if options.omitParentDefaults && hasParentRow && allChildrenCovered && valueRows[0].IsDefaultGenerated {
+		valueRows[0].Default = ""
+		valueRows[0].IsDefaultGenerated = false
+	}
+
+	return valueRows, hasParentRow && isRowVisible(valueRows[0], options.ignoreNonDescriptions), nil
 }
 
 func createValueRowsFromObject(
@@ -338,7 +356,7 @@ func createValueRowsFromObject(
 	keysToDescriptions map[string]helm.ChartValueDescription,
 	options valueRowOptions,
 	autoDescription helm.ChartValueDescription,
-) ([]valueRow, error) {
+) ([]valueRow, bool, error) {
 	description, hasDescription := keysToDescriptions[nextPrefix]
 	entries := helm.MappingEntries(values)
 
@@ -347,20 +365,24 @@ func createValueRowsFromObject(
 	if len(entries) == 0 && !printsNode {
 		// if the first level of recursion has no values, then there are no values at all, and so we return zero rows of documentation
 		if nextPrefix == "" {
-			return []valueRow{}, nil
+			return []valueRow{}, false, nil
 		}
 
 		// Otherwise, we have a leaf empty object node that should be documented if no object up the recursion chain had
 		// a description or if this object has a description
 		if !options.documentLeafNodes && !hasDescription && autoDescription.Description == "" {
-			return []valueRow{}, nil
+			return []valueRow{}, false, nil
 		}
 
 		documentedRow, err := createValueRow(nextPrefix, make(map[string]interface{}), description, autoDescription, key.Column, key.Line)
-		return []valueRow{documentedRow}, err
+		if err != nil {
+			return nil, false, err
+		}
+		return []valueRow{documentedRow}, isRowVisible(documentedRow, options.ignoreNonDescriptions), nil
 	}
 
 	valueRows := make([]valueRow, 0)
+	hasParentRow := false
 
 	// We have a nonempty object with a description, document it, and mark that leaf nodes underneath it should not be
 	// documented without descriptions
@@ -369,10 +391,11 @@ func createValueRowsFromObject(
 		objectRow, err := createValueRow(nextPrefix, jsonableObject, description, autoDescription, key.Column, key.Line)
 
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		valueRows = append(valueRows, objectRow)
+		hasParentRow = true
 		options.documentLeafNodes = false
 	} else if hasDescription || (autoDescription.Description != "" && autoDescription.NotationType != "") {
 
@@ -384,13 +407,13 @@ func createValueRowsFromObject(
 		case yamlType:
 			notationValue, err = yaml.Marshal(values)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 
 			objectRow, err = createValueRow(nextPrefix, notationValue, description, autoDescription, key.Column, key.Line)
 
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 
 		default:
@@ -402,26 +425,36 @@ func createValueRowsFromObject(
 			objectRow, err = createValueRow(nextPrefix, notationValue, description, autoDescription, key.Column, key.Line)
 
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 
 		valueRows = append(valueRows, objectRow)
+		hasParentRow = true
 		options.documentLeafNodes = false
 	}
 
+	allChildrenCovered := len(entries) > 0
 	for _, entry := range entries {
-		nextPrefix := helm.FormatNextObjectKeyPrefix(nextPrefix, entry.Key.Value)
-		valueRowsForObjectField, err := createValueRowsFromField(nextPrefix, entry.Key, entry.Value, keysToDescriptions, options)
+		childPrefix := helm.FormatNextObjectKeyPrefix(nextPrefix, entry.Key.Value)
+		valueRowsForObjectField, childCovered, err := createValueRowsFromFieldWithCoverage(childPrefix, entry.Key, entry.Value, keysToDescriptions, options)
 
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
+		if !childCovered {
+			allChildrenCovered = false
+		}
 		valueRows = append(valueRows, valueRowsForObjectField...)
 	}
 
-	return valueRows, nil
+	if options.omitParentDefaults && hasParentRow && allChildrenCovered && valueRows[0].IsDefaultGenerated {
+		valueRows[0].Default = ""
+		valueRows[0].IsDefaultGenerated = false
+	}
+
+	return valueRows, hasParentRow && isRowVisible(valueRows[0], options.ignoreNonDescriptions), nil
 }
 
 func createValueRowsFromField(
@@ -431,8 +464,19 @@ func createValueRowsFromField(
 	keysToDescriptions map[string]helm.ChartValueDescription,
 	options valueRowOptions,
 ) ([]valueRow, error) {
+	rows, _, err := createValueRowsFromFieldWithCoverage(prefix, key, value, keysToDescriptions, options)
+	return rows, err
+}
+
+func createValueRowsFromFieldWithCoverage(
+	prefix string,
+	key *yaml.Node,
+	value *yaml.Node,
+	keysToDescriptions map[string]helm.ChartValueDescription,
+	options valueRowOptions,
+) ([]valueRow, bool, error) {
 	if value.Kind == yaml.AliasNode {
-		return createValueRowsFromField(prefix, key, value.Alias, keysToDescriptions, options)
+		return createValueRowsFromFieldWithCoverage(prefix, key, value.Alias, keysToDescriptions, options)
 	}
 
 	autoDescription := helm.ParseNodeComment(key)
@@ -452,13 +496,13 @@ func createValueRowsFromField(
 	case yaml.ScalarNode:
 		description, hasDescription := keysToDescriptions[prefix]
 		if !options.documentLeafNodes && !hasDescription && autoDescription.Description == "" {
-			return []valueRow{}, nil
+			return []valueRow{}, false, nil
 		}
 
 		switch value.Tag {
 		case nullTag:
 			leafValueRow, err := createValueRow(prefix, nil, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case strTag:
 			// extra check to see if the node is a string, but @notationType was declared
 			if autoDescription.NotationType != "" {
@@ -469,16 +513,16 @@ func createValueRowsFromField(
 				case yamlType:
 					notationValue, err = yaml.Marshal(value)
 					if err != nil {
-						return nil, err
+						return nil, false, err
 					}
 
 					leafValueRow, err = createValueRow(prefix, notationValue, description, autoDescription, key.Column, key.Line)
 
 					if err != nil {
-						return nil, err
+						return nil, false, err
 					}
 
-					return []valueRow{leafValueRow}, err
+					return []valueRow{leafValueRow}, isRowVisible(leafValueRow, options.ignoreNonDescriptions), nil
 				default:
 					// Any other case means we let the template renderer to decide how to
 					// format the default value. But the value are stored as raw string
@@ -488,25 +532,25 @@ func createValueRowsFromField(
 					leafValueRow, err = createValueRow(prefix, notationValue, description, autoDescription, key.Column, key.Line)
 
 					if err != nil {
-						return nil, err
+						return nil, false, err
 					}
 
-					return []valueRow{leafValueRow}, err
+					return []valueRow{leafValueRow}, isRowVisible(leafValueRow, options.ignoreNonDescriptions), nil
 				}
 			}
 			fallthrough
 		case timestampTag:
 			leafValueRow, err := createValueRow(prefix, value.Value, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case intTag:
 			var decodedValue int
 			err := value.Decode(&decodedValue)
 			if err != nil {
-				return []valueRow{}, err
+				return []valueRow{}, false, err
 			}
 
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		case floatTag:
 			if autoDescription.NotationType == yamlType {
 				// Copy the node without attached comments so yaml.Marshal preserves the
@@ -517,29 +561,29 @@ func createValueRowsFromField(
 				nodeCopy.FootComment = ""
 				marshaled, err := yaml.Marshal(&nodeCopy)
 				if err != nil {
-					return nil, err
+					return nil, false, err
 				}
 				leafValueRow, err := createValueRow(prefix, []byte(strings.TrimRight(string(marshaled), "\n")), description, autoDescription, key.Column, key.Line)
-				return []valueRow{leafValueRow}, err
+				return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 			}
 			var decodedValue float64
 			err := value.Decode(&decodedValue)
 			if err != nil {
-				return []valueRow{}, err
+				return []valueRow{}, false, err
 			}
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 
 		case boolTag:
 			var decodedValue bool
 			err := value.Decode(&decodedValue)
 			if err != nil {
-				return []valueRow{}, err
+				return []valueRow{}, false, err
 			}
 			leafValueRow, err := createValueRow(prefix, decodedValue, description, autoDescription, key.Column, key.Line)
-			return []valueRow{leafValueRow}, err
+			return []valueRow{leafValueRow}, err == nil && isRowVisible(leafValueRow, options.ignoreNonDescriptions), err
 		}
 	}
 
-	return []valueRow{}, fmt.Errorf("invalid node type %d received", value.Kind)
+	return []valueRow{}, false, fmt.Errorf("invalid node type %d received", value.Kind)
 }
