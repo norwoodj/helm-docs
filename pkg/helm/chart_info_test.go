@@ -129,6 +129,13 @@ func (suite *ChartParsingTestSuite) TestSkipChildrenWithoutStrictMode() {
 }
 
 func (suite *ChartParsingTestSuite) TestStrictSkipChildrenSharedValues() {
+	addTag := func(commented string) string {
+		first, rest, ok := strings.Cut(commented, "\n")
+		if !ok {
+			return commented
+		}
+		return first + "\n# @strict-skip-children\n" + rest
+	}
 	for _, tc := range []struct {
 		name         string
 		defaults     string
@@ -162,19 +169,31 @@ func (suite *ChartParsingTestSuite) TestStrictSkipChildrenSharedValues() {
 			missing:      "worker.service.port",
 		},
 	} {
-		for _, order := range []struct{ name, consumers string }{
-			{"api first", tc.api + tc.worker},
-			{"worker first", tc.worker + tc.api},
+		for _, mode := range []struct {
+			name string
+			flag bool
+		}{
+			{"flag", true},
+			{"tag", false},
 		} {
-			suite.Run(tc.name+"/"+order.name, func() {
-				dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.defaults+order.consumers)
-				_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
-					StrictMode:                     true,
-					SkipChildrenOfDocumentedValues: true,
-					AllowedMissingValuePaths:       tc.allowedPaths,
+			defaults, api := tc.defaults, tc.api
+			if !mode.flag {
+				defaults, api = addTag(defaults), addTag(api)
+			}
+			for _, order := range []struct{ name, consumers string }{
+				{"api first", api + tc.worker},
+				{"worker first", tc.worker + api},
+			} {
+				suite.Run(tc.name+"/"+mode.name+"/"+order.name, func() {
+					dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", defaults+order.consumers)
+					_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
+						StrictMode:                     true,
+						SkipChildrenOfDocumentedValues: mode.flag,
+						AllowedMissingValuePaths:       tc.allowedPaths,
+					})
+					suite.EqualError(err, "values without documentation: \n"+tc.missing)
 				})
-				suite.EqualError(err, "values without documentation: \n"+tc.missing)
-			})
+			}
 		}
 	}
 }
@@ -679,10 +698,12 @@ worker:
 }
 
 func (suite *ChartParsingTestSuite) TestStrictSkipChildrenTag() {
+	suite.T().Cleanup(viper.Reset)
 	for _, tc := range []struct {
-		name    string
-		values  string
-		missing string
+		name           string
+		values         string
+		includeIgnored bool
+		missing        string
 	}{
 		{
 			name: "tagged map skips children while other documented maps stay strict",
@@ -775,6 +796,126 @@ legacyBlank:
 			missing: "bare\nbare.key\nblank\nblank.key\ntypedOnly\ntypedOnly.key\nlegacyBlank.key",
 		},
 		{
+			name: "dotted key does not inherit legacy tag from nested key",
+			values: `
+# -- Gateway settings.
+gateway:
+  # gateway.probe -- Probe settings.
+  # @strict-skip-children
+  probe: {path: /ready}
+
+# -- Independent settings.
+"gateway.probe": {undocumentedKey: foo}
+`,
+			missing: "gateway.probe.undocumentedKey",
+		},
+		{
+			name: "nested dotted key does not inherit legacy tag from ancestor or sibling",
+			values: `
+# gateway.probe.http -- HTTP probe settings.
+# @strict-skip-children
+
+# -- Gateway settings.
+gateway:
+  # -- Probe settings.
+  probe:
+    http: {path: /ready}
+  # -- Independent settings.
+  "probe.http": {undocumentedKey: foo}
+`,
+			missing: "gateway.probe.http.undocumentedKey",
+		},
+		{
+			name: "dotted list parent does not inherit legacy tag from nested list",
+			values: `
+# -- Nested settings.
+my:
+  # -- Hosts.
+  hosts:
+    # my.hosts[0] -- Primary host.
+    # @strict-skip-children
+    - host: one
+
+# -- Dotted hosts.
+"my.hosts":
+  # -- Public host.
+  - host: two
+`,
+			missing: "my.hosts.[0].host",
+		},
+		{
+			name: "ignored map key does not leak legacy tag to another key",
+			values: `
+# @ignore
+# gateway.probe -- Ignored probe.
+# @strict-skip-children
+ignoredProbe: {path: /internal}
+
+# -- Gateway settings.
+gateway:
+  # -- Probe settings.
+  probe: {path: /ready}
+`,
+			missing: "gateway.probe.path",
+		},
+		{
+			name: "ignored list item does not leak legacy tag to shifted item",
+			values: `
+# -- Hosts.
+hosts:
+  # @ignore
+  # hosts[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+`,
+			missing: "hosts.[0].host",
+		},
+		{
+			name: "ignored list item with tag before ignore does not leak to shifted item",
+			values: `
+# -- Hosts.
+hosts:
+  # hosts[0] -- Internal host.
+  # @ignore
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+`,
+			missing: "hosts.[0].host",
+		},
+		{
+			name: "ignored list item honors tag only on itself when include-ignored-values is enabled",
+			values: `
+# -- Hosts.
+hosts:
+  # @ignore
+  # hosts[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+`,
+			includeIgnored: true,
+			missing:        "hosts.[1].host",
+		},
+		{
+			name: "map key named like list index does not inherit list item tag",
+			values: `
+# -- Hosts.
+hosts:
+  # hosts[0] -- Primary host.
+  # @strict-skip-children
+  - host: one
+
+# -- Independent map.
+"hosts[0]": {undocumentedKey: foo}
+`,
+			missing: "hosts[0].undocumentedKey",
+		},
+		{
 			name: "tagged parent with all other keys documented passes",
 			values: `
 # -- Gateway settings.
@@ -792,6 +933,7 @@ livenessProbe:
 		},
 	} {
 		suite.Run(tc.name, func() {
+			viper.Set("include-ignored-values", tc.includeIgnored)
 			dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.values)
 			_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
 				StrictMode: true,
@@ -802,47 +944,5 @@ livenessProbe:
 				suite.EqualError(err, "values without documentation: \n"+tc.missing)
 			}
 		})
-	}
-}
-
-func (suite *ChartParsingTestSuite) TestStrictSkipChildrenTagSharedValues() {
-	for _, tc := range []struct {
-		name         string
-		defaults     string
-		api          string
-		worker       string
-		allowedPaths []string
-		missing      string
-	}{
-		{
-			name:         "list alias",
-			defaults:     "# -- Defaults\n# @strict-skip-children\ndefaults: &hosts [{port: 80}]\n",
-			api:          "# api[0] -- API port settings\n# @strict-skip-children\napi: *hosts\n",
-			worker:       "worker: *hosts\n",
-			allowedPaths: []string{"api", "worker"},
-			missing:      "worker.[0].port",
-		},
-		{
-			name:         "merged map",
-			defaults:     "# -- Defaults\n# @strict-skip-children\ndefaults: &base {service: {port: 80}}\n",
-			api:          "# api.service -- API settings\n# @strict-skip-children\napi: {<<: *base}\n",
-			worker:       "worker: {<<: *base}\n",
-			allowedPaths: []string{"api", "worker", "worker.service"},
-			missing:      "worker.service.port",
-		},
-	} {
-		for _, order := range []struct{ name, consumers string }{
-			{"api first", tc.api + tc.worker},
-			{"worker first", tc.worker + tc.api},
-		} {
-			suite.Run(tc.name+"/"+order.name, func() {
-				dir := suite.writeChart("apiVersion: v2\nname: demo\nversion: 0.1.0\n", tc.defaults+order.consumers)
-				_, err := helm.ParseChartInformation(dir, helm.ChartValuesDocumentationParsingConfig{
-					StrictMode:               true,
-					AllowedMissingValuePaths: tc.allowedPaths,
-				})
-				suite.EqualError(err, "values without documentation: \n"+tc.missing)
-			})
-		}
 	}
 }

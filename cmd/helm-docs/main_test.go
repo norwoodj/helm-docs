@@ -316,6 +316,28 @@ livenessProbe:
 	require.NoError(t, err)
 	require.Contains(t, string(readme), "Container liveness probe.")
 	require.NotContains(t, string(readme), "@strict-skip-children")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# -- Gateway settings.
+gateway:
+  # gateway.probe -- Probe settings.
+  # @strict-skip-children
+  probe: {path: /ready}
+
+# -- Independent settings.
+"gateway.probe": {undocumentedKey: foo}
+`), 0o644))
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \ngateway.probe.undocumentedKey")
+
+	require.NoError(t, os.WriteFile(filepath.Join(valid, "values.yaml"), []byte(`# -- Hosts.
+hosts:
+  # @ignore
+  # hosts[0] -- Internal host.
+  # @strict-skip-children
+  - host: internal
+  # -- Public host.
+  - host: public
+`), 0o644))
+	require.EqualError(t, run("-x", "-d", "-g", valid), "chart "+valid+": values without documentation: \nhosts.[0].host")
 }
 
 func TestChartVersion(t *testing.T) {

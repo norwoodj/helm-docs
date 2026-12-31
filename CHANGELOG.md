@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Features
+
+- Add `# @strict-skip-children` to skip strict checks beneath an individual documented map, list, or list item without enabling `--strict-skip-children` chart-wide ([#467](https://github.com/norwoodj/helm-docs/issues/467)).
+
 ## 1.17.0-rc2 (2026-12-30)
 
 Release: [`v1.17.0-rc2`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc2) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc1...v1.17.0-rc2)

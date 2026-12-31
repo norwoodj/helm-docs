@@ -200,24 +200,21 @@ func CheckDocumentation(rootNode *yaml.Node, comments map[string]ChartValueDescr
 	if !config.StrictMode || rootNode == nil || len(rootNode.Content) == 0 {
 		return nil
 	}
-	hasLegacySkip := false
-	if !config.SkipChildrenOfDocumentedValues {
-		for _, desc := range comments {
-			if desc.StrictSkipChildren {
-				hasLegacySkip = true
-				break
-			}
-		}
-	}
 	checker := documentationChecker{
-		comments:      comments,
-		checked:       make(map[*yaml.Node]bool),
-		completed:     make(map[*yaml.Node]bool),
-		active:        make(map[*yaml.Node]bool),
-		skipChildren:  config.SkipChildrenOfDocumentedValues,
-		hasLegacySkip: hasLegacySkip,
+		comments:          comments,
+		checked:           make(map[*yaml.Node]bool),
+		completed:         make(map[*yaml.Node]bool),
+		active:            make(map[*yaml.Node]bool),
+		skipChildren:      config.SkipChildrenOfDocumentedValues,
+		scopedLegacySkips: make(map[string]int),
 	}
-	checker.checkNode(rootNode.Content[0], nil, "")
+	rootSkips := append(
+		extractLegacyStrictSkips(rootNode.HeadComment),
+		extractLegacyStrictSkips(rootNode.Content[0].HeadComment)...,
+	)
+	checker.pushLegacySkips(rootSkips)
+	checker.checkNode(rootNode.Content[0], nil, "", "")
+	checker.popLegacySkips(rootSkips)
 	valuesWithoutDocs := checker.missing
 	valuesWithoutDocsAfterIgnore := make([]string, 0)
 	for _, valueWithoutDoc := range valuesWithoutDocs {
@@ -246,22 +243,85 @@ func shouldSkipChildren(desc ChartValueDescription, globalSkip bool) bool {
 	return hasNonEmptyDescription(desc) && (globalSkip || desc.StrictSkipChildren)
 }
 
+// extractLegacyStrictSkips returns legacy key paths from HeadComment blocks that
+// declare a nonempty description together with # @strict-skip-children.
+// Reading from the surviving YAML AST scopes per-value exemptions to their own
+// node (or subtree for aliases/merges) and avoids inheriting tags from @ignore'd nodes.
+func extractLegacyStrictSkips(headComment string) []string {
+	if !strings.Contains(headComment, "@strict-skip-children") {
+		return nil
+	}
+	var keys []string
+	var block []string
+	flush := func() {
+		if len(block) == 0 {
+			return
+		}
+		ignoredBlock := false
+		for _, line := range block {
+			if strings.Contains(line, "@ignore") {
+				ignoredBlock = true
+				break
+			}
+		}
+		if !ignoredBlock {
+			key, desc := parseComment(block, false)
+			if key != "" && desc.StrictSkipChildren && hasNonEmptyDescription(desc) {
+				keys = append(keys, key)
+			}
+		}
+		block = block[:0]
+	}
+	for line := range strings.SplitSeq(headComment, "\n") {
+		if strings.TrimSpace(line) == "" {
+			flush()
+			continue
+		}
+		block = append(block, line)
+	}
+	flush()
+	return keys
+}
+
+func formatNextStrictListPath(prefix string, index int) string {
+	if prefix == "" {
+		return fmt.Sprintf("[%d]", index)
+	}
+	return fmt.Sprintf("%s.[%d]", prefix, index)
+}
+
 // Anchors precede their aliases. Walking winning entries in YAML order checks each
 // key at its definition, or at its first visible use if the definition is hidden
 // or skipped beneath a documented value.
 type documentationChecker struct {
-	comments      map[string]ChartValueDescription
-	checked       map[*yaml.Node]bool // Mapping keys checked at their first visible use.
-	completed     map[*yaml.Node]bool // Values that need no further traversal at other paths.
-	active        map[*yaml.Node]bool // Nodes on the current recursion stack.
-	missing       []string
-	skipChildren  bool
-	hasLegacySkip bool
+	comments          map[string]ChartValueDescription
+	checked           map[*yaml.Node]bool // Mapping keys checked at their first visible use.
+	completed         map[*yaml.Node]bool // Values that need no further traversal at other paths.
+	active            map[*yaml.Node]bool // Nodes on the current recursion stack.
+	missing           []string
+	skipChildren      bool
+	scopedLegacySkips map[string]int
+}
+
+func (c *documentationChecker) pushLegacySkips(keys []string) {
+	for _, key := range keys {
+		c.scopedLegacySkips[key]++
+	}
+}
+
+func (c *documentationChecker) popLegacySkips(keys []string) {
+	for _, key := range keys {
+		if c.scopedLegacySkips[key] <= 1 {
+			delete(c.scopedLegacySkips, key)
+		} else {
+			c.scopedLegacySkips[key]--
+		}
+	}
 }
 
 // checkNode returns false when a skipped subtree may need checking through
 // another alias or merge. A named description only covers its own path.
-func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderPath string) bool {
+func (c *documentationChecker) checkNode(node *yaml.Node, path []string, quotedPath, renderPath string) bool {
 	if c.completed[node] || c.active[node] {
 		return true
 	}
@@ -270,12 +330,12 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderP
 	switch node.Kind {
 	case yaml.MappingNode:
 		for _, entry := range MappingEntries(node) {
-			if !c.checkEntry(entry, path, renderPath) {
+			if !c.checkEntry(entry, path, quotedPath, renderPath) {
 				complete = false
 			}
 		}
 	case yaml.AliasNode:
-		complete = c.checkNode(node.Alias, path, renderPath)
+		complete = c.checkNode(node.Alias, path, quotedPath, renderPath)
 	case yaml.SequenceNode:
 		for i, child := range node.Content {
 			if c.skipChildren || strings.Contains(child.HeadComment, "@strict-skip-children") {
@@ -283,18 +343,20 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderP
 					continue
 				}
 			}
-			var childRenderPath string
-			if c.skipChildren || c.hasLegacySkip {
-				childRenderPath = FormatNextListKeyPrefix(renderPath, i)
-				if shouldSkipChildren(c.comments[childRenderPath], c.skipChildren) {
-					complete = false
-					continue
-				}
+			childSkips := extractLegacyStrictSkips(child.HeadComment)
+			c.pushLegacySkips(childSkips)
+			childRenderPath := FormatNextListKeyPrefix(renderPath, i)
+			if (c.skipChildren && hasNonEmptyDescription(c.comments[childRenderPath])) || c.scopedLegacySkips[childRenderPath] > 0 {
+				c.popLegacySkips(childSkips)
+				complete = false
+				continue
 			}
 			childStrictPath := childPath(path, fmt.Sprintf("[%d]", i))
-			if !c.checkNode(child, childStrictPath, childRenderPath) {
+			childQuotedPath := formatNextStrictListPath(quotedPath, i)
+			if !c.checkNode(child, childStrictPath, childQuotedPath, childRenderPath) {
 				complete = false
 			}
+			c.popLegacySkips(childSkips)
 		}
 	}
 	delete(c.active, node)
@@ -304,14 +366,22 @@ func (c *documentationChecker) checkNode(node *yaml.Node, path []string, renderP
 	return complete
 }
 
-func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string, parentRenderPath string) bool {
+func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []string, parentQuotedPath, parentRenderPath string) bool {
 	if c.checked[entry.Key] && c.completed[entry.Value] {
 		return true
 	}
 	path := childPath(parentPath, entry.Key.Value)
 	pathString := strings.Join(path, ".")
+	quotedPath := FormatNextObjectKeyPrefix(parentQuotedPath, entry.Key.Value)
+	renderPath := FormatNextObjectKeyPrefix(parentRenderPath, entry.Key.Value)
+
+	entrySkips := extractLegacyStrictSkips(entry.Key.HeadComment)
+	c.pushLegacySkips(entrySkips)
+	defer c.popLegacySkips(entrySkips)
+
 	legacyStrict, hasLegacyStrict := c.comments[pathString]
-	legacySkip := shouldSkipChildren(legacyStrict, c.skipChildren)
+	legacySkip := (c.skipChildren && hasNonEmptyDescription(legacyStrict)) ||
+		(hasLegacyStrict && c.scopedLegacySkips[quotedPath] > 0)
 	var nodeDesc ChartValueDescription
 	hasNodeDesc := false
 	if !hasLegacyStrict || !legacySkip {
@@ -329,11 +399,7 @@ func (c *documentationChecker) checkEntry(entry MappingEntry, parentPath []strin
 	if legacySkip || shouldSkipChildren(nodeDesc, c.skipChildren) {
 		return false
 	}
-	var childRenderPath string
-	if c.skipChildren || c.hasLegacySkip {
-		childRenderPath = FormatNextObjectKeyPrefix(parentRenderPath, entry.Key.Value)
-	}
-	return c.checkNode(entry.Value, path, childRenderPath)
+	return c.checkNode(entry.Value, path, quotedPath, renderPath)
 }
 
 func childPath(parent []string, name string) []string {
