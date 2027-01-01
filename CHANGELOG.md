@@ -2,7 +2,7 @@
 
 ### Fixes
 
-- Treat every `-f` / `--values-file` spelling that resolves to a chart's default `values.yaml`, such as `-f ./values.yaml`, like `-f values.yaml` when `--check` and `--chart-version` skip charts without that file ([#491](https://github.com/norwoodj/helm-docs/issues/491), @dominiksmolinski3).
+- Treat every `-f` / `--values-file` spelling that resolves to a chart's default `values.yaml`, such as `-f ./values.yaml`, like `-f values.yaml` when `--check` and `--chart-version` skip charts without that file ([#491](https://github.com/norwoodj/helm-docs/issues/491), [#492](https://github.com/norwoodj/helm-docs/pull/492), @dominiksmolinski3).
 
 ## 1.17.0-rc3 (2026-12-31)
 
