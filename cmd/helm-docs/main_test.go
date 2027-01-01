@@ -575,6 +575,66 @@ func runCheckCommand(t *testing.T, root string, want int, out io.Writer, args ..
 	return stderr.String()
 }
 
+func TestDefaultValuesFileSpellings(t *testing.T) {
+	for _, name := range []string{"CHECK", "DIFF", "CHART_VERSION", "VALUES_FILE"} {
+		t.Setenv("HELM_DOCS_"+name, "")
+	}
+	setup := func(t *testing.T) (root, crds, library string) {
+		t.Helper()
+		root = t.TempDir()
+		crds = filepath.Join(root, "charts", "crds")
+		library = filepath.Join(root, "charts", "library")
+		require.NoError(t, os.MkdirAll(crds, 0o755))
+		require.NoError(t, os.CopyFS(library, os.DirFS("../../example-charts/umbrella/charts/library")))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "Chart.yaml"), []byte("apiVersion: v2\nname: parent\nversion: 0.1.0\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "values.yaml"), []byte("# -- Seat count.\nseats: 60\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(crds, "Chart.yaml"), []byte("apiVersion: v2\nname: crds\nversion: 0.1.0\n"), 0o644))
+		return root, crds, library
+	}
+	verify := func(t *testing.T, flags ...string) {
+		t.Helper()
+		root, crds, library := setup(t)
+		readme := filepath.Join(root, "README.md")
+		var stdout strings.Builder
+		run := func(want int, args ...string) string {
+			t.Helper()
+			stdout.Reset()
+			return runCheckCommand(t, root, want, &stdout, append(args, flags...)...)
+		}
+
+		run(0)
+		require.FileExists(t, readme)
+		run(0, "--check")
+		require.Empty(t, stdout.String())
+		run(0, "--check", "--diff")
+		require.Empty(t, stdout.String())
+		run(0, "--chart-version", "0.5.3")
+		doc, err := os.ReadFile(readme)
+		require.NoError(t, err)
+		require.Contains(t, string(doc), "0.5.3")
+		run(2, "--check", "--diff")
+		require.Contains(t, stdout.String(), "0.5.3")
+		for _, chart := range []string{crds, library} {
+			require.NoFileExists(t, filepath.Join(chart, "README.md"))
+			require.Contains(t, run(1, "--check", "-g", chart), filepath.Join(chart, "values.yaml"))
+		}
+	}
+
+	for _, file := range []string{"values.yaml", "./values.yaml", ".//values.yaml", "env/../values.yaml"} {
+		t.Run(file, func(t *testing.T) { verify(t, "-f", file) })
+	}
+	t.Run("environment variable", func(t *testing.T) {
+		t.Setenv("HELM_DOCS_VALUES_FILE", "./values.yaml")
+		verify(t)
+	})
+	for _, file := range []string{"./custom.yaml", "env/values.yaml"} {
+		t.Run("missing "+file, func(t *testing.T) {
+			root, crds, _ := setup(t)
+			require.Contains(t, runCheckCommand(t, root, 1, io.Discard, "--check", "-f", file), filepath.Join(crds, file))
+		})
+	}
+}
+
 func TestCheck(t *testing.T) {
 	t.Setenv("HELM_DOCS_CHECK", "")
 	t.Setenv("HELM_DOCS_DIFF", "")
