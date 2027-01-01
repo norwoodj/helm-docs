@@ -83,8 +83,9 @@ func getDocumentationParsingConfigFromArgs() (helm.ChartValuesDocumentationParsi
 
 func missingDefaultValues(info helm.ChartDocumentationInfo, err error) bool {
 	var pathErr *os.PathError
-	return viper.GetString("values-file") == "values.yaml" &&
-		errors.Is(err, os.ErrNotExist) && errors.As(err, &pathErr) &&
+	// ParseChartInformation resolves the configured values file against each chart directory,
+	// so compare the resolved path rather than the raw flag value.
+	return errors.Is(err, os.ErrNotExist) && errors.As(err, &pathErr) &&
 		pathErr.Path == filepath.Join(info.ChartDirectory, "values.yaml")
 }
 

@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixes
+
+- Treat values file paths that resolve to the default `values.yaml`, such as `-f ./values.yaml` or `HELM_DOCS_VALUES_FILE=./values.yaml`, as the default during automatic discovery in `--check` and `--chart-version` ([#491](https://github.com/norwoodj/helm-docs/issues/491)).
+
 ## 1.17.0-rc3 (2026-12-31)
 
 Release: [`v1.17.0-rc3`](https://github.com/norwoodj/helm-docs/releases/tag/v1.17.0-rc3) | [Full diff](https://github.com/norwoodj/helm-docs/compare/v1.17.0-rc2...v1.17.0-rc3)

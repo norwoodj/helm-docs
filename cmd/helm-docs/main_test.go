@@ -663,6 +663,136 @@ func TestCheck(t *testing.T) {
 	require.Contains(t, runCheckCommand(t, crds, 1, &stdout, "--check"), "parsing chart "+crds)
 }
 
+func TestDefaultValuesFilePath(t *testing.T) {
+	newCharts := func(t *testing.T) (root, parent, crds, library string) {
+		t.Helper()
+		root = t.TempDir()
+		parent = filepath.Join(root, "parent")
+		crds = filepath.Join(parent, "charts", "crds")
+		library = filepath.Join(parent, "charts", "library")
+		for _, dir := range []string{parent, crds, library} {
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(parent, "Chart.yaml"),
+			[]byte("apiVersion: v2\nname: parent\nversion: 0.1.0\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(parent, "values.yaml"),
+			[]byte("# -- Seat count.\nseats: 60\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(crds, "Chart.yaml"),
+			[]byte("apiVersion: v2\nname: crds\nversion: 0.1.0\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(library, "Chart.yaml"),
+			[]byte("apiVersion: v2\nname: library\nversion: 0.1.0\ntype: library\n"), 0o644))
+		return root, parent, crds, library
+	}
+	clearEnv := func(t *testing.T) {
+		t.Helper()
+		t.Cleanup(viper.Reset)
+		for _, entry := range os.Environ() {
+			name, _, _ := strings.Cut(entry, "=")
+			if strings.HasPrefix(name, "HELM_DOCS_") {
+				t.Setenv(name, "")
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		env  string
+		args []string
+	}{
+		{"flag", "", []string{"-f", "./values.yaml"}},
+		{"flag normalized path", "", []string{"-f", "./sub/../values.yaml"}},
+		{"environment", "./values.yaml", nil},
+		{"environment normalized path", "./sub/../values.yaml", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearEnv(t)
+			if tc.env != "" {
+				t.Setenv("HELM_DOCS_VALUES_FILE", tc.env)
+			}
+			root, parent, crds, library := newCharts(t)
+			readme := filepath.Join(parent, "README.md")
+			withArgs := func(prefix ...string) []string {
+				return append(append([]string(nil), prefix...), tc.args...)
+			}
+			requireNoSubchartDocs := func(t *testing.T) {
+				t.Helper()
+				for _, dir := range []string{crds, library} {
+					require.NoFileExists(t, filepath.Join(dir, "README.md"))
+				}
+			}
+
+			runCheckCommand(t, root, 0, io.Discard, withArgs()...)
+			requireNoSubchartDocs(t)
+			doc, err := os.ReadFile(readme)
+			require.NoError(t, err)
+			require.Contains(t, string(doc), "![Version: 0.1.0]")
+			require.Contains(t, string(doc), "| seats | int | `60` | Seat count. |")
+
+			var stdout strings.Builder
+			runCheckCommand(t, root, 0, &stdout, withArgs("--check")...)
+			require.Empty(t, stdout.String())
+
+			require.NoError(t, os.WriteFile(readme, []byte("stale\n"), 0o600))
+			stdout.Reset()
+			stderr := runCheckCommand(t, root, 2, &stdout, withArgs("--check", "--diff")...)
+			require.Contains(t, stdout.String(), "--- a/parent/README.md\n+++ b/parent/README.md\n")
+			require.Contains(t, stderr, "missing or outdated documentation: "+readme)
+			require.NotContains(t, stderr, "parsing chart")
+			for _, dir := range []string{crds, library} {
+				require.NotContains(t, stderr, filepath.Join(dir, "values.yaml"))
+			}
+
+			runCheckCommand(t, root, 0, io.Discard, withArgs()...)
+			doc, err = os.ReadFile(readme)
+			require.NoError(t, err)
+			require.NotContains(t, string(doc), "stale")
+
+			runCheckCommand(t, root, 0, io.Discard, withArgs("--chart-version", "0.5.3")...)
+			requireNoSubchartDocs(t)
+			doc, err = os.ReadFile(readme)
+			require.NoError(t, err)
+			require.Contains(t, string(doc), "![Version: 0.5.3]")
+
+			stdout.Reset()
+			stderr = runCheckCommand(t, root, 2, &stdout, withArgs("--check", "--diff")...)
+			require.Contains(t, stdout.String(), "--- a/parent/README.md\n+++ b/parent/README.md\n")
+			require.Contains(t, stderr, "missing or outdated documentation: "+readme)
+			require.NotContains(t, stderr, "parsing chart")
+
+			for _, dir := range []string{crds, library} {
+				for _, mode := range [][]string{{"--check"}, {"--chart-version", "0.5.3"}} {
+					args := append(append([]string{}, mode...), "-g", dir)
+					stderr = runCheckCommand(t, root, 1, io.Discard, withArgs(args...)...)
+					require.Contains(t, stderr, filepath.Join(dir, "values.yaml"))
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name       string
+		env        string
+		args       []string
+		missingRel string
+	}{
+		{"custom flag", "", []string{"--check", "-f", "./custom.yaml"}, "custom.yaml"},
+		{"nested custom flag", "", []string{"--check", "-f", "env/values.yaml"}, filepath.Join("env", "values.yaml")},
+		{"custom environment", "./custom.yaml", []string{"--check"}, "custom.yaml"},
+		{"chart version custom flag", "", []string{"--chart-version", "0.5.3", "-f", "./custom.yaml"}, "custom.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearEnv(t)
+			if tc.env != "" {
+				t.Setenv("HELM_DOCS_VALUES_FILE", tc.env)
+			}
+			root, parent, _, _ := newCharts(t)
+			stderr := runCheckCommand(t, root, 1, io.Discard, tc.args...)
+			require.Contains(t, stderr, filepath.Join(parent, tc.missingRel))
+			require.NoFileExists(t, filepath.Join(parent, "README.md"))
+		})
+	}
+}
+
 func TestDiffRequiresCheck(t *testing.T) {
 	t.Setenv("HELM_DOCS_CHECK", "")
 	t.Setenv("HELM_DOCS_DIFF", "")
