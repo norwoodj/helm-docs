@@ -7,7 +7,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -92,7 +91,7 @@ func missingDefaultValues(info helm.ChartDocumentationInfo, err error) bool {
 func readDocumentationInfoByChartPath(chartSearchRoot string, parallelism int) (map[string]helm.ChartDocumentationInfo, error) {
 	var fullChartSearchRoot string
 
-	if path.IsAbs(chartSearchRoot) {
+	if filepath.IsAbs(chartSearchRoot) {
 		fullChartSearchRoot = chartSearchRoot
 	} else {
 		cwd, err := os.Getwd()
