@@ -81,6 +81,8 @@ func getDocumentationParsingConfigFromArgs() (helm.ChartValuesDocumentationParsi
 	}, nil
 }
 
+// ParseChartInformation joins --values-file onto each chart directory before
+// opening it, so compare the resolved PathError path rather than the raw flag.
 func missingDefaultValues(info helm.ChartDocumentationInfo, err error) bool {
 	var pathErr *os.PathError
 	return errors.Is(err, os.ErrNotExist) && errors.As(err, &pathErr) &&

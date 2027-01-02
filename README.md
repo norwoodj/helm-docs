@@ -692,7 +692,7 @@ If a write to stdout returns an error, helm-docs stops writing diffs and exits w
 | `2` | At least one file is missing or outdated. |
 | `1` | An error occurred, such as a missing `-g` target or a validation failure. Errors take precedence over differences. |
 
-Automatic discovery skips charts without the default `values.yaml`. Selecting such a chart with `-g` or specifying a missing file with `-f` returns an error. Do not combine `--check` with `--dry-run`.
+Automatic discovery skips charts without the default `values.yaml`. Selecting such a chart with `-g` or specifying a missing custom values file with `-f` returns an error. Do not combine `--check` with `--dry-run`.
 
 As with [normal generation](#running-the-binary-directly), include the search root in the `-g` path.
 

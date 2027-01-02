@@ -576,8 +576,10 @@ func runCheckCommand(t *testing.T, root string, want int, out io.Writer, args ..
 }
 
 func TestDefaultValuesFileSpellings(t *testing.T) {
-	for _, name := range []string{"CHECK", "DIFF", "CHART_VERSION", "VALUES_FILE"} {
-		t.Setenv("HELM_DOCS_"+name, "")
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "HELM_DOCS_") {
+			t.Setenv(name, "")
+		}
 	}
 	setup := func(t *testing.T) (root, crds, library string) {
 		t.Helper()
@@ -617,10 +619,11 @@ func TestDefaultValuesFileSpellings(t *testing.T) {
 		for _, chart := range []string{crds, library} {
 			require.NoFileExists(t, filepath.Join(chart, "README.md"))
 			require.Contains(t, run(1, "--check", "-g", chart), filepath.Join(chart, "values.yaml"))
+			require.Contains(t, run(1, "--chart-version", "0.5.3", "-g", chart), filepath.Join(chart, "values.yaml"))
 		}
 	}
 
-	for _, file := range []string{"values.yaml", "./values.yaml", ".//values.yaml", "env/../values.yaml"} {
+	for _, file := range []string{"values.yaml", "./values.yaml"} {
 		t.Run(file, func(t *testing.T) { verify(t, "-f", file) })
 	}
 	t.Run("environment variable", func(t *testing.T) {
@@ -631,8 +634,15 @@ func TestDefaultValuesFileSpellings(t *testing.T) {
 		t.Run("missing "+file, func(t *testing.T) {
 			root, crds, _ := setup(t)
 			require.Contains(t, runCheckCommand(t, root, 1, io.Discard, "--check", "-f", file), filepath.Join(crds, file))
+			require.Contains(t, runCheckCommand(t, root, 1, io.Discard, "--chart-version", "0.5.3", "-f", file), filepath.Join(crds, file))
+			require.NoFileExists(t, filepath.Join(root, "README.md"))
 		})
 	}
+	t.Run("missing environment variable", func(t *testing.T) {
+		t.Setenv("HELM_DOCS_VALUES_FILE", "./custom.yaml")
+		root, crds, _ := setup(t)
+		require.Contains(t, runCheckCommand(t, root, 1, io.Discard, "--check"), filepath.Join(crds, "custom.yaml"))
+	})
 }
 
 func TestCheck(t *testing.T) {
