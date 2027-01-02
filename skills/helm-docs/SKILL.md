@@ -141,14 +141,15 @@ Run `helm-docs --help` for the installed version's flags and defaults. Configura
 
 ### Checking and versioning documentation
 
-- `--check` compares each chart's `README.md` or the file set by `-o`. Automatic discovery skips charts missing the default `values.yaml`; selecting one with `-g` or specifying a missing file with `-f` fails.
+- `--check` compares each chart's `README.md` or the file set by `-o`. Automatic discovery skips charts missing the default `values.yaml`; selecting one with `-g` or specifying a missing custom values file with `-f` fails.
 - `--diff` requires `--check`. Diff paths are relative to `-c`. It rejects outputs outside that root and refuses to emit a diff for a path shared by multiple selected charts.
-- `--chart-version` requires a valid semantic version and exactly one selected chart. Automatic discovery skips charts missing the default `values.yaml`; selecting one with `-g` or specifying a missing file with `-f` fails. It changes the badge and `.Version` in generated docs without editing `Chart.yaml`.
+- `--chart-version` requires a valid semantic version and exactly one selected chart. Automatic discovery skips charts missing the default `values.yaml`; selecting one with `-g` or specifying a missing custom values file with `-f` fails. It changes the badge and `.Version` in generated docs without editing `Chart.yaml`.
 - `--skip-footer-version` keeps the project link and omits the version number. `--skip-version-footer` takes precedence in the default template and hides the entire footer.
 
 ### Paths and ordering
 
 - Match `-g` to the cleaned chart path including the search root. With `-c charts`, use `-g charts/myapp`. A leading `./` or trailing `/` prevents a match.
+- `-f` and `-o` resolve relative to each chart directory.
 - For `-t`, bare names resolve inside each chart. Dot-prefixed paths containing `/` (such as `./shared.gotmpl` or `../shared.gotmpl`) resolve from `-c`. Other paths are absolute or relative to the working directory.
 - `-r file` follows first appearance after `-s` sorts rows. Use `-s file -r file` for source order within and across named sections. With `-u`, globals and dependency values stay grouped separately.
 - For `.helmdocsignore` (`-i`), relative filenames start at the Git root or the working directory outside Git. Write rules relative to the ignore file. Under Helm v4, `//charts/skip` fails to match. Use `/charts/skip` or `charts/skip/`.
